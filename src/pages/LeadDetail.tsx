@@ -34,6 +34,7 @@ import { FlightBriefingPanel } from '@/components/flights/FlightBriefingPanel';
 import { PostConfirmationChecklist } from '@/components/flights/PostConfirmationChecklist';
 import { FlightFeedbackCard } from '@/components/flights/FlightFeedbackCard';
 import { ReassignFlightDialog } from '@/components/flights/ReassignFlightDialog';
+import { ExpectedOpsRep } from '@/components/leads/OpsTimelineStatus';
 import { useViewQuotationPdf } from '@/hooks/useViewQuotationPdf';
 import {
   formatSAR,
@@ -159,6 +160,7 @@ function FlightProgressLine({ flight }: { flight: FlightRequestRow }) {
                 {stuck ? 'Escalated to Admin — needs assignment' : step.label}
               </p>
               <p className="text-[11px] text-muted-foreground">{done ? format(new Date(step.time as string), 'MMM d, h:mm a') : current ? 'Now' : '—'}</p>
+              {stuck && <ExpectedOpsRep createdBy={flight.created_by} />}
               {step.label === 'Confirmed' && flight.client_contract_signed_path && (
                 <button
                   onClick={() => downloadStoredFile(flight.client_contract_signed_path!, flight.client_contract_signed_name || 'signed-client-contract')}

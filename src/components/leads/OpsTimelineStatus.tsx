@@ -24,7 +24,7 @@ interface OpsTimelineStatusProps {
 /** Who the flight is currently routed to for this shift, before anyone's
  * actually accepted it - same pairing lookup the routing notification
  * itself uses (get_paired_ops_ids), just surfaced in the UI too. */
-function ExpectedOpsRep({ createdBy }: { createdBy: string | null | undefined }) {
+export function ExpectedOpsRep({ createdBy }: { createdBy: string | null | undefined }) {
   const { data: name } = useQuery({
     queryKey: ['expected-ops-rep', createdBy],
     queryFn: async () => {
