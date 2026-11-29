@@ -160,7 +160,7 @@ function FlightProgressLine({ flight }: { flight: FlightRequestRow }) {
                 {stuck ? 'Escalated to Admin — needs assignment' : step.label}
               </p>
               <p className="text-[11px] text-muted-foreground">{done ? format(new Date(step.time as string), 'MMM d, h:mm a') : current ? 'Now' : '—'}</p>
-              {stuck && <ExpectedOpsRep createdBy={flight.created_by} />}
+              {stuck && <ExpectedOpsRep createdBy={flight.created_by} asOf={flight.submitted_to_ops_at} />}
               {step.label === 'Confirmed' && flight.client_contract_signed_path && (
                 <button
                   onClick={() => downloadStoredFile(flight.client_contract_signed_path!, flight.client_contract_signed_name || 'signed-client-contract')}

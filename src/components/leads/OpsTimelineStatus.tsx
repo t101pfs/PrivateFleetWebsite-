@@ -21,14 +21,20 @@ interface OpsTimelineStatusProps {
   hideLabel?: boolean;
 }
 
-/** Who the flight is currently routed to for this shift, before anyone's
- * actually accepted it - same pairing lookup the routing notification
- * itself uses (get_paired_ops_ids), just surfaced in the UI too. */
-export function ExpectedOpsRep({ createdBy }: { createdBy: string | null | undefined }) {
+/** Who the flight was routed to for its shift, before anyone's actually
+ * accepted it - same pairing lookup the routing notification itself uses
+ * (get_paired_ops_ids), just surfaced in the UI too. Passing asOf (the
+ * flight's own submitted_to_ops_at) looks up the shift that was actually
+ * in effect back then, instead of whatever shift happens to be on right
+ * now - which, for an older/escalated flight, may not even have a row yet. */
+export function ExpectedOpsRep({ createdBy, asOf }: { createdBy: string | null | undefined; asOf?: string | null }) {
   const { data: name } = useQuery({
-    queryKey: ['expected-ops-rep', createdBy],
+    queryKey: ['expected-ops-rep', createdBy, asOf],
     queryFn: async () => {
-      const { data: pairedIds } = await supabase.rpc('get_paired_ops_ids', { _submitter_id: createdBy });
+      const { data: pairedIds } = await supabase.rpc('get_paired_ops_ids', {
+        _submitter_id: createdBy,
+        ...(asOf ? { _at: asOf } : {}),
+      });
       const ids = (pairedIds || []).map((p: { user_id: string }) => p.user_id);
       if (ids.length === 0) return null;
       const { data: profiles } = await supabase.from('profiles').select('full_name, email').in('user_id', ids);
@@ -69,7 +75,7 @@ export function OpsTimelineStatus({
           Escalated to Admin
         </div>
         <p className="text-xs text-muted-foreground">No one accepted within {acceptMinutes} minutes</p>
-        <ExpectedOpsRep createdBy={createdBy} />
+        <ExpectedOpsRep createdBy={createdBy} asOf={submittedToOpsAt} />
       </div>
     );
   }
@@ -84,7 +90,7 @@ export function OpsTimelineStatus({
           label="Time to Accept"
           hideLabel={hideLabel}
         />
-        <ExpectedOpsRep createdBy={createdBy} />
+        <ExpectedOpsRep createdBy={createdBy} asOf={submittedToOpsAt} />
       </div>
     );
   }
