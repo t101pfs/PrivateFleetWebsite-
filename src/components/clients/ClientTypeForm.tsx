@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -47,6 +48,7 @@ const CLIENT_TYPES = [
 const TITLES = ['Mr.', 'Mrs.', 'Ms.', 'HRH', 'HH', 'HE', 'Dr.'];
 
 export function ClientTypeForm({ open, onOpenChange, onSuccess }: ClientTypeFormProps) {
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const [clientType, setClientType] = useState<ClientType | null>(null);
   
@@ -88,6 +90,7 @@ export function ClientTypeForm({ open, onOpenChange, onSuccess }: ClientTypeForm
     mutationFn: async () => {
       let clientData: Record<string, unknown> = {
         client_type: clientType,
+        created_by: user?.id,
       };
 
       if (clientType === 'B-B' || clientType === 'B-G') {
