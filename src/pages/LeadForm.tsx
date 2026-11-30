@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 import { friendlyError } from '@/lib/friendlyError';
-import { RotateCcw, Route, Trash2, ArrowLeft } from 'lucide-react';
+import { RotateCcw, Route, Trash2, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   ClientOption,
@@ -661,7 +661,12 @@ export default function LeadForm() {
                     ))}
                   </div>
                 )}
-                {selectedClientId && <p className="text-xs text-success">Linked to existing client</p>}
+                {selectedClientId && (
+                  <div className="flex items-center gap-1.5 rounded-md bg-success/10 px-2.5 py-1.5 text-sm font-medium text-success">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    Linked to existing client
+                  </div>
+                )}
               </div>
               <div className="space-y-2">
                 <Label>Email</Label>
