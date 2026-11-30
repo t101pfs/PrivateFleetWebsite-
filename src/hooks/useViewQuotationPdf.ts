@@ -3,7 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { friendlyError } from '@/lib/friendlyError';
 import { generateQuotationPdf, downloadBlob, formatQuoteDate, type QuotationData } from '@/lib/quotation-pdf';
-import { estimateFlightTime, addMinutesToClock } from '@/lib/flightTime';
+import { estimateArrival } from '@/lib/flightTime';
 import type { PricingBreakdown } from '@/components/flights/PricingBuilder';
 import type { FlightOption } from '@/hooks/useFlightOptions';
 
@@ -97,12 +97,14 @@ export function useViewQuotationPdf() {
 
       const aircraftCategory = options[0]?.aircraft_specs?.category;
       const legs = rawLegs.map((leg) => {
-        const estimate = estimateFlightTime(leg.from, leg.to, aircraftCategory);
-        const arrivalTime = estimate && leg.departureTime ? addMinutesToClock(leg.departureTime, estimate.minutes) : null;
+        const arrival = leg.date && leg.departureTime
+          ? estimateArrival(leg.from, leg.to, leg.date, leg.departureTime, aircraftCategory)
+          : null;
         return {
           ...leg,
-          duration: estimate?.label,
-          arrivalTime: arrivalTime || undefined,
+          duration: arrival?.label,
+          arrivalTime: arrival?.arrivalTime,
+          arrivalDayOffset: arrival?.dayOffset,
           // Passengers is one shared trip-level quantity (editing it on any
           // leg applies to all of them), so the same range label applies
           // to every leg, not just the first.

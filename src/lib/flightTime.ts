@@ -1,3 +1,5 @@
+import tzlookup from 'tz-lookup';
+import { fromZonedTime, formatInTimeZone } from 'date-fns-tz';
 import { AIRPORT_COORDINATES } from '@/data/airportCoordinates';
 
 // Typical block speeds (km/h) by aircraft category, used when the category is known.
@@ -32,18 +34,6 @@ function greatCircleKm(a: [number, number], b: [number, number]): number {
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(h));
 }
 
-/** Adds minutes to a "HH:mm" clock time, wrapping past midnight (no "+1 day"
- * notation - fine for a quotation table showing one leg's times together). */
-export function addMinutesToClock(time: string, minutesToAdd: number): string | null {
-  const match = time.match(/^(\d{1,2}):(\d{2})$/);
-  if (!match) return null;
-  const dayMinutes = 24 * 60;
-  const total = ((parseInt(match[1], 10) * 60 + parseInt(match[2], 10) + minutesToAdd) % dayMinutes + dayMinutes) % dayMinutes;
-  const h = Math.floor(total / 60);
-  const m = total % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
-
 export function formatDuration(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
@@ -76,4 +66,53 @@ export function estimateFlightTime(from: string, to: string, category?: string):
   const hours = (distanceKm * ROUTING_FACTOR) / speed + OVERHEAD_HOURS;
   const minutes = Math.max(15, Math.round((hours * 60) / 5) * 5);
   return { minutes, label: formatDuration(minutes), distanceKm: Math.round(distanceKm) };
+}
+
+export interface ArrivalEstimate extends FlightTimeEstimate {
+  /** Local clock time at the destination, e.g. "10:15" - not the departure
+   * airport's clock, which is wrong whenever the two airports don't share
+   * a timezone. */
+  arrivalTime: string;
+  /** Days later than the departure date, in the destination's own calendar
+   * (can be negative crossing the date line westbound on a short late-night
+   * hop). 0 most of the time; shown as "+1" etc. next to the arrival time
+   * so it's never misread as the same day. */
+  dayOffset: number;
+}
+
+/** Same flight-time estimate as estimateFlightTime, plus the real local
+ * arrival clock time - converted through each airport's own timezone
+ * (worked out from its coordinates), not just the departure clock plus
+ * flight minutes, which silently assumes both ends share a timezone. */
+export function estimateArrival(
+  from: string,
+  to: string,
+  departureDate: string,
+  departureTime: string,
+  category?: string
+): ArrivalEstimate | null {
+  const estimate = estimateFlightTime(from, to, category);
+  const timeMatch = departureTime.match(/^(\d{1,2}):(\d{2})$/);
+  if (!estimate || !departureDate || !timeMatch) return null;
+
+  const fromCode = airportCode(from);
+  const toCode = airportCode(to);
+  if (!fromCode || !toCode) return null;
+  const fromCoords = AIRPORT_COORDINATES[fromCode];
+  const toCoords = AIRPORT_COORDINATES[toCode];
+  if (!fromCoords || !toCoords) return null;
+
+  const fromTz = tzlookup(fromCoords[0], fromCoords[1]);
+  const toTz = tzlookup(toCoords[0], toCoords[1]);
+
+  const departureUtc = fromZonedTime(`${departureDate}T${departureTime}:00`, fromTz);
+  const arrivalUtc = new Date(departureUtc.getTime() + estimate.minutes * 60_000);
+
+  const arrivalTime = formatInTimeZone(arrivalUtc, toTz, 'HH:mm');
+  const arrivalDate = formatInTimeZone(arrivalUtc, toTz, 'yyyy-MM-dd');
+  const dayOffset = Math.round(
+    (new Date(`${arrivalDate}T00:00:00Z`).getTime() - new Date(`${departureDate}T00:00:00Z`).getTime()) / 86_400_000
+  );
+
+  return { ...estimate, arrivalTime, dayOffset };
 }

@@ -111,7 +111,12 @@ export interface QuotationData {
     type: string;
     legs: Array<{
       from: string; to: string; date: string; departureTime: string;
-      arrivalTime?: string; duration?: string; passengers: number;
+      arrivalTime?: string;
+      /** Days later than `date`, in the arrival airport's own calendar -
+       * arrivalTime is that airport's local clock, which often lands on a
+       * different day than the departure date once timezones differ. */
+      arrivalDayOffset?: number;
+      duration?: string; passengers: number;
       /** How "6-8" shows in the Pax column when that's what was typed,
        * instead of collapsing to the plain number. */
       passengersLabel?: string;
@@ -198,7 +203,10 @@ export function QuotationDocument({ data }: { data: QuotationData }) {
               <Text style={[styles.tableBodyCell, { width: '16%' }]}>{formatQuoteDate(new Date(leg.date))}</Text>
               <Text style={[styles.tableBodyCell, { width: '32%' }]}>{leg.from} - {leg.to}</Text>
               <Text style={[styles.tableBodyCell, { width: '13%' }]}>{leg.departureTime}</Text>
-              <Text style={[styles.tableBodyCell, { width: '13%' }]}>{leg.arrivalTime || ''}</Text>
+              <Text style={[styles.tableBodyCell, { width: '13%' }]}>
+                {leg.arrivalTime || ''}
+                {leg.arrivalTime && leg.arrivalDayOffset ? ` (${leg.arrivalDayOffset > 0 ? '+' : ''}${leg.arrivalDayOffset})` : ''}
+              </Text>
               <Text style={[styles.tableBodyCell, { width: '14%' }]}>{leg.duration || ''}</Text>
               <Text style={[styles.tableBodyCell, { width: '12%', borderRight: 'none' }]}>{leg.passengersLabel || leg.passengers}</Text>
             </View>

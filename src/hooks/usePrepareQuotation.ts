@@ -5,7 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { friendlyError } from '@/lib/friendlyError';
 import { generateQuotationPdf, downloadBlob, formatQuoteDate, type QuotationData } from '@/lib/quotation-pdf';
-import { estimateFlightTime, addMinutesToClock } from '@/lib/flightTime';
+import { estimateArrival } from '@/lib/flightTime';
 import { resolveClientConfirmMinutes } from '@/components/leads/leadPipeline';
 import type { PricingBreakdown } from '@/components/flights/PricingBuilder';
 import type { FlightOption } from '@/hooks/useFlightOptions';
@@ -128,12 +128,14 @@ export function usePrepareQuotation({ flightId, options, onIssued, honorific }: 
       // using whichever aircraft is the primary (first) selected option.
       const aircraftCategory = primary.option.aircraft_specs?.category;
       const legs = rawLegs.map((leg) => {
-        const estimate = estimateFlightTime(leg.from, leg.to, aircraftCategory);
-        const arrivalTime = estimate && leg.departureTime ? addMinutesToClock(leg.departureTime, estimate.minutes) : null;
+        const arrival = leg.date && leg.departureTime
+          ? estimateArrival(leg.from, leg.to, leg.date, leg.departureTime, aircraftCategory)
+          : null;
         return {
           ...leg,
-          duration: estimate?.label,
-          arrivalTime: arrivalTime || undefined,
+          duration: arrival?.label,
+          arrivalTime: arrival?.arrivalTime,
+          arrivalDayOffset: arrival?.dayOffset,
           // Passengers is one shared trip-level quantity (editing it on any
           // leg applies to all of them), so the same range label applies
           // to every leg, not just the first.
