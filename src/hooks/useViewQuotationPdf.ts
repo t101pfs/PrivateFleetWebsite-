@@ -104,7 +104,7 @@ export function useViewQuotationPdf() {
           ...leg,
           duration: arrival?.label,
           arrivalTime: arrival?.arrivalTime,
-          arrivalDayOffset: arrival?.dayOffset,
+          arrivalDate: arrival?.arrivalDate,
           // Passengers is one shared trip-level quantity (editing it on any
           // leg applies to all of them), so the same range label applies
           // to every leg, not just the first.

@@ -73,10 +73,13 @@ export interface ArrivalEstimate extends FlightTimeEstimate {
    * airport's clock, which is wrong whenever the two airports don't share
    * a timezone. */
   arrivalTime: string;
-  /** Days later than the departure date, in the destination's own calendar
-   * (can be negative crossing the date line westbound on a short late-night
-   * hop). 0 most of the time; shown as "+1" etc. next to the arrival time
-   * so it's never misread as the same day. */
+  /** The calendar date (in the destination's own timezone) the arrival
+   * clock time above falls on, as "yyyy-MM-dd" - shown under the time
+   * whenever it differs from the departure date, so a next-day arrival is
+   * never misread as the same day. */
+  arrivalDate: string;
+  /** Days later than the departure date (can be negative crossing the date
+   * line westbound on a short late-night hop). 0 most of the time. */
   dayOffset: number;
 }
 
@@ -114,5 +117,5 @@ export function estimateArrival(
     (new Date(`${arrivalDate}T00:00:00Z`).getTime() - new Date(`${departureDate}T00:00:00Z`).getTime()) / 86_400_000
   );
 
-  return { ...estimate, arrivalTime, dayOffset };
+  return { ...estimate, arrivalTime, arrivalDate, dayOffset };
 }

@@ -57,6 +57,11 @@ const styles = StyleSheet.create({
   tableHeadCell: { fontSize: 8.5, fontFamily: 'Helvetica-Bold', color: COLORS.text, paddingVertical: 8, paddingHorizontal: 6, textAlign: 'center', borderRight: `0.5 solid ${COLORS.border}` },
   tableBodyRow: { flexDirection: 'row', borderTop: `0.5 solid ${COLORS.border}` },
   tableBodyCell: { fontSize: 9, color: COLORS.text, paddingVertical: 9, paddingHorizontal: 6, textAlign: 'center', borderRight: `0.5 solid ${COLORS.border}` },
+  // ArrTime's own text styles, since that cell is a View (to stack the
+  // next-day date under the time) and Text doesn't inherit fontSize/color
+  // from an ancestor View the way tableBodyCell's Text usage does elsewhere.
+  arrivalTimeMain: { fontSize: 9, color: COLORS.text },
+  arrivalDateSub: { fontSize: 7, color: COLORS.muted, marginTop: 2 },
 
   bullets: { marginTop: 20 },
   bulletRow: { flexDirection: 'row', marginBottom: 4 },
@@ -112,10 +117,11 @@ export interface QuotationData {
     legs: Array<{
       from: string; to: string; date: string; departureTime: string;
       arrivalTime?: string;
-      /** Days later than `date`, in the arrival airport's own calendar -
-       * arrivalTime is that airport's local clock, which often lands on a
-       * different day than the departure date once timezones differ. */
-      arrivalDayOffset?: number;
+      /** The calendar date (yyyy-MM-dd, in the arrival airport's own
+       * timezone) that arrivalTime falls on - printed under the time
+       * whenever it differs from `date`, since arrivalTime is the
+       * destination's local clock and often lands a day later. */
+      arrivalDate?: string;
       duration?: string; passengers: number;
       /** How "6-8" shows in the Pax column when that's what was typed,
        * instead of collapsing to the plain number. */
@@ -203,10 +209,12 @@ export function QuotationDocument({ data }: { data: QuotationData }) {
               <Text style={[styles.tableBodyCell, { width: '16%' }]}>{formatQuoteDate(new Date(leg.date))}</Text>
               <Text style={[styles.tableBodyCell, { width: '32%' }]}>{leg.from} - {leg.to}</Text>
               <Text style={[styles.tableBodyCell, { width: '13%' }]}>{leg.departureTime}</Text>
-              <Text style={[styles.tableBodyCell, { width: '13%' }]}>
-                {leg.arrivalTime || ''}
-                {leg.arrivalTime && leg.arrivalDayOffset ? ` (${leg.arrivalDayOffset > 0 ? '+' : ''}${leg.arrivalDayOffset})` : ''}
-              </Text>
+              <View style={[styles.tableBodyCell, { width: '13%', alignItems: 'center' }]}>
+                <Text style={styles.arrivalTimeMain}>{leg.arrivalTime || ''}</Text>
+                {leg.arrivalTime && leg.arrivalDate && leg.arrivalDate !== leg.date && (
+                  <Text style={styles.arrivalDateSub}>{formatQuoteDate(new Date(leg.arrivalDate))}</Text>
+                )}
+              </View>
               <Text style={[styles.tableBodyCell, { width: '14%' }]}>{leg.duration || ''}</Text>
               <Text style={[styles.tableBodyCell, { width: '12%', borderRight: 'none' }]}>{leg.passengersLabel || leg.passengers}</Text>
             </View>
