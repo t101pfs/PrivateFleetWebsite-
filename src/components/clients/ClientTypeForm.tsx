@@ -9,11 +9,11 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { toast } from 'sonner';
-import { Building2, Landmark, User } from 'lucide-react';
+import { Building2, Landmark, User, Handshake } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { friendlyError } from '@/lib/friendlyError';
 
-type ClientType = 'B-B' | 'B-G' | 'B-C';
+type ClientType = 'B-B' | 'B-G' | 'B-C' | 'Broker';
 
 interface ClientTypeFormProps {
   open: boolean;
@@ -36,12 +36,19 @@ const CLIENT_TYPES = [
     detail: 'Government entities, ministries, authorities',
     icon: Landmark 
   },
-  { 
-    value: 'B-C' as ClientType, 
-    label: 'B-C', 
+  {
+    value: 'B-C' as ClientType,
+    label: 'B-C',
     description: 'Business to Consumer',
     detail: 'Individuals, HNWIs, royal family members',
-    icon: User 
+    icon: User
+  },
+  {
+    value: 'Broker' as ClientType,
+    label: 'Broker',
+    description: 'Individual Broker',
+    detail: 'Just a name, phone and (optionally) an email - no company behind them',
+    icon: Handshake
   },
 ];
 
@@ -118,6 +125,13 @@ export function ClientTypeForm({ open, onOpenChange, onSuccess }: ClientTypeForm
           pa_name: paName || null,
           pa_contact: paContact || null,
         };
+      } else if (clientType === 'Broker') {
+        clientData = {
+          ...clientData,
+          company_name: companyName, // Using company_name as display name, same as individuals (B-C)
+          mobile_number: mobileNumber,
+          email: email || null,
+        };
       }
 
       // Don't create a second account for someone who's already a client -
@@ -163,7 +177,11 @@ export function ClientTypeForm({ open, onOpenChange, onSuccess }: ClientTypeForm
     if (clientType === 'B-C') {
       return title && firstName && middleName && lastName && mobileNumber && email;
     }
-    
+
+    if (clientType === 'Broker') {
+      return companyName && mobileNumber;
+    }
+
     return false;
   };
 
@@ -181,7 +199,7 @@ export function ClientTypeForm({ open, onOpenChange, onSuccess }: ClientTypeForm
           {/* Step 1: Client Type Selection */}
           <div className="space-y-3">
             <Label className="text-sm font-medium">Client Type *</Label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {CLIENT_TYPES.map((type) => {
                 const Icon = type.icon;
                 return (
@@ -353,7 +371,36 @@ export function ClientTypeForm({ open, onOpenChange, onSuccess }: ClientTypeForm
                 </>
               )}
 
-              <Button 
+              {/* Broker fields - just a name, phone, and an optional email */}
+              {clientType === 'Broker' && (
+                <>
+                  <div className="space-y-2">
+                    <Label>Name *</Label>
+                    <Input
+                      value={companyName}
+                      onChange={(e) => setCompanyName(e.target.value)}
+                      placeholder="Broker's full name"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label>Mobile Number *</Label>
+                      <PhoneInput value={mobileNumber} onChange={setMobileNumber} />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Email</Label>
+                      <Input
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="Optional"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <Button
                 onClick={() => createClient.mutate()} 
                 disabled={!isValid() || createClient.isPending}
                 className="w-full"
