@@ -32,6 +32,13 @@ import type { Json } from '@/integrations/supabase/types';
 
 const SOURCES = ['Website', 'Referral', 'Phone Call', 'Email', 'Social Media', 'WhatsApp', 'Event', 'Other'];
 
+const CLIENT_CATEGORIES: Array<{ value: string; label: string }> = [
+  { value: 'B-B', label: 'B2B' },
+  { value: 'B-G', label: 'B2G' },
+  { value: 'B-C', label: 'B2C' },
+  { value: 'Broker', label: 'Individual Broker' },
+];
+
 interface LeadFormLeg {
   id: string;
   route_from: string;
@@ -139,7 +146,10 @@ export default function LeadForm() {
   const [mobileNumber, setMobileNumber] = useState('');
   const [email, setEmail] = useState('');
   const [selectedClientId, setSelectedClientId] = useState('');
-  const [derivedLeadType, setDerivedLeadType] = useState<string | null>(null);
+  // Picked directly via the category buttons, or inherited from a matched
+  // existing client (whose own category always wins over whatever was
+  // picked here, since that's already-established truth about them).
+  const [clientCategory, setClientCategory] = useState<string | null>(null);
 
   // Request
   const [serviceType, setServiceType] = useState('');
@@ -252,7 +262,7 @@ export default function LeadForm() {
     setContactName(client.contact_name || [client.first_name, client.last_name].filter(Boolean).join(' ') || '');
     setMobileNumber(client.mobile_number || '');
     setEmail(client.email || '');
-    setDerivedLeadType(client.client_type || null);
+    setClientCategory(client.client_type || null);
   };
 
   // A single unambiguous match (and nothing else typed in yet that it would
@@ -320,7 +330,7 @@ export default function LeadForm() {
     setMobileNumber(lead.mobile_number || '');
     setEmail(lead.email || '');
     setSelectedClientId(lead.client_id || '');
-    setDerivedLeadType(lead.lead_type || null);
+    setClientCategory(lead.lead_type || null);
 
     setServiceType(lead.service_type || '');
 
@@ -363,6 +373,7 @@ export default function LeadForm() {
 
   const isValid = () => {
     if (!companyName || !mobileNumber) return false;
+    if (!isEdit && !clientCategory) return false;
     if (!serviceType) return false;
     if (!source) return false;
     if (!ownerId) return false;
@@ -432,7 +443,8 @@ export default function LeadForm() {
               contact_name: contactName.trim() || null,
               mobile_number: mobileNumber,
               email: email || null,
-              client_type: derivedLeadType || null,
+              client_type: clientCategory || null,
+              created_by: supabaseUser?.id || null,
             }])
             .select('id')
             .single();
@@ -447,7 +459,7 @@ export default function LeadForm() {
         mobile_number: mobileNumber,
         email,
         client_id: resolvedClientId,
-        lead_type: derivedLeadType,
+        lead_type: clientCategory,
         service_type: serviceType,
         deal_summary: composeDealSummary(),
         assigned_to: ownerId,
@@ -627,24 +639,42 @@ export default function LeadForm() {
           {/* 1. Client & Contact */}
           <div className="space-y-4">
             <h3 className="font-semibold">1. Client & Contact</h3>
+            <div className="space-y-2">
+              <Label>Category{!isEdit && ' *'}</Label>
+              <div className="flex flex-wrap gap-2">
+                {CLIENT_CATEGORIES.map((cat) => (
+                  <Button
+                    key={cat.value}
+                    type="button"
+                    size="sm"
+                    variant={clientCategory === cat.value ? 'default' : 'outline'}
+                    onClick={() => setClientCategory(cat.value)}
+                  >
+                    {cat.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Client *</Label>
+                <Label>{clientCategory === 'Broker' ? 'Name *' : 'Client *'}</Label>
                 <Input
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="Company or individual name"
+                  placeholder={clientCategory === 'Broker' ? "Broker's full name" : 'Company or individual name'}
                 />
               </div>
-              <div className="space-y-2">
-                <Label>Contact Person</Label>
-                <Input value={contactName} onChange={(e) => setContactName(e.target.value)} placeholder="Full name" />
-              </div>
+              {clientCategory !== 'Broker' && (
+                <div className="space-y-2">
+                  <Label>Contact Person</Label>
+                  <Input value={contactName} onChange={(e) => setContactName(e.target.value)} placeholder="Full name" />
+                </div>
+              )}
               <div className="space-y-2 relative">
                 <Label>Mobile *</Label>
                 <PhoneInput
                   value={mobileNumber}
-                  onChange={(value) => { setMobileNumber(value); setSelectedClientId(''); setDerivedLeadType(null); }}
+                  onChange={(value) => { setMobileNumber(value); setSelectedClientId(''); setClientCategory(null); }}
                 />
                 {matchingClientsByPhone.length > 0 && (
                   <div className="absolute z-10 mt-1 w-full rounded-md border bg-popover shadow-md max-h-48 overflow-y-auto">
