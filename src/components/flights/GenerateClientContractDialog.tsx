@@ -72,6 +72,7 @@ interface ContractFormSnapshot {
   partyType: 'individual' | 'entity';
   secondPartyName: string;
   secondPartyCity: string;
+  secondPartyCountry: string;
   secondPartyId: string;
   secondPartyIdType: 'national_id' | 'passport';
   secondPartyCrNumber: string;
@@ -123,11 +124,13 @@ export function GenerateClientContractDialog({
   // get their actual title (e.g. "HRH Prince", "Dr.", "Royal") instead of
   // being stuck picking between Mr. and Mrs.
   const defaultHonorificFor = (l: 'en' | 'ar') => (l === 'ar' ? 'السيد' : 'Mr.');
+  const defaultCountryFor = (l: 'en' | 'ar') => (l === 'ar' ? 'المملكة العربية السعودية' : 'Saudi Arabia');
 
   const [lang, setLang] = useState<'en' | 'ar'>('en');
   const [partyType, setPartyType] = useState<'individual' | 'entity'>('individual');
   const [secondPartyName, setSecondPartyName] = useState('');
   const [secondPartyCity, setSecondPartyCity] = useState('');
+  const [secondPartyCountry, setSecondPartyCountry] = useState('');
   const [secondPartyId, setSecondPartyId] = useState('');
   const [secondPartyIdType, setSecondPartyIdType] = useState<'national_id' | 'passport'>('national_id');
   const [secondPartyCrNumber, setSecondPartyCrNumber] = useState('');
@@ -178,7 +181,7 @@ export function GenerateClientContractDialog({
   const [signedAt, setSignedAt] = useState<string | null>(null);
 
   const buildSnapshot = (): ContractFormSnapshot => ({
-    step, lang, partyType, secondPartyName, secondPartyCity, secondPartyId, secondPartyIdType,
+    step, lang, partyType, secondPartyName, secondPartyCity, secondPartyCountry, secondPartyId, secondPartyIdType,
     secondPartyCrNumber, secondPartyNoCr, secondPartyRepresentative, secondPartyHonorific,
     secondPartyRepHonorific, mainPaxName, contractEndDate, grossPrice, vatAmount, signerName,
     signerHonorific, signerTitle, royalTerminal, secondPartySignerRole, pricingNote,
@@ -189,6 +192,7 @@ export function GenerateClientContractDialog({
     setPartyType(s.partyType ?? 'individual');
     setSecondPartyName(s.secondPartyName ?? '');
     setSecondPartyCity(s.secondPartyCity ?? '');
+    setSecondPartyCountry(s.secondPartyCountry ?? defaultCountryFor(s.lang ?? 'en'));
     setSecondPartyId(s.secondPartyId ?? '');
     setSecondPartyIdType(s.secondPartyIdType ?? 'national_id');
     setSecondPartyCrNumber(s.secondPartyCrNumber ?? '');
@@ -220,6 +224,7 @@ export function GenerateClientContractDialog({
     setPartyType('individual');
     setSecondPartyName(defaultSecondPartyName || '');
     setSecondPartyCity('');
+    setSecondPartyCountry(defaultCountryFor('en'));
     setSecondPartyId('');
     setSecondPartyIdType('national_id');
     setSecondPartyCrNumber('');
@@ -334,7 +339,7 @@ export function GenerateClientContractDialog({
     return () => clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    open, isLoadingContext, flightId, step, lang, partyType, secondPartyName, secondPartyCity,
+    open, isLoadingContext, flightId, step, lang, partyType, secondPartyName, secondPartyCity, secondPartyCountry,
     secondPartyId, secondPartyIdType, secondPartyCrNumber, secondPartyNoCr, secondPartyRepresentative,
     secondPartyHonorific, secondPartyRepHonorific, mainPaxName, contractEndDate, grossPrice, vatAmount,
     signerName, signerHonorific, signerTitle, royalTerminal, secondPartySignerRole, pricingNote, contractNumber,
@@ -350,6 +355,7 @@ export function GenerateClientContractDialog({
     if (signerName === defaultSignerNameFor(from)) setSignerName(defaultSignerNameFor(next));
     if (secondPartyHonorific === defaultHonorificFor(from)) setSecondPartyHonorific(defaultHonorificFor(next));
     if (secondPartyRepHonorific === defaultHonorificFor(from)) setSecondPartyRepHonorific(defaultHonorificFor(next));
+    if (secondPartyCountry === defaultCountryFor(from)) setSecondPartyCountry(defaultCountryFor(next));
   };
 
   const handleGenerate = async () => {
@@ -416,6 +422,7 @@ export function GenerateClientContractDialog({
         partyType,
         secondPartyName: secondPartyName.trim(),
         secondPartyCity: secondPartyCity.trim() || clientContact?.address || undefined,
+        secondPartyCountry: secondPartyCountry.trim() || undefined,
         secondPartyId: partyType === 'individual' ? (secondPartyId.trim() || undefined) : undefined,
         secondPartyIdType: partyType === 'individual' ? secondPartyIdType : undefined,
         secondPartyCrNumber: partyType === 'entity' && !secondPartyNoCr ? secondPartyCrNumber.trim() : undefined,
@@ -621,6 +628,15 @@ export function GenerateClientContractDialog({
                   </div>
                 </div>
                 <div>
+                  <Label htmlFor="gcc_country" className="text-xs">Country (الدولة)</Label>
+                  <Input
+                    id="gcc_country"
+                    value={secondPartyCountry}
+                    onChange={(e) => setSecondPartyCountry(e.target.value)}
+                    placeholder={lang === 'ar' ? 'بالعربية' : 'Saudi Arabia'}
+                  />
+                </div>
+                <div>
                   <Label className="text-xs">ID Type (نوع الهوية)</Label>
                   <div className="flex gap-2 mt-1">
                     <Button type="button" size="sm" variant={secondPartyIdType === 'national_id' ? 'default' : 'outline'} onClick={() => setSecondPartyIdType('national_id')}>
@@ -687,14 +703,23 @@ export function GenerateClientContractDialog({
                     />
                   </div>
                   <div>
-                    <Label htmlFor="gcc_representative" className="text-xs">Company Representative (ممثل الشركة)</Label>
+                    <Label htmlFor="gcc_company_country" className="text-xs">Country (الدولة)</Label>
                     <Input
-                      id="gcc_representative"
-                      value={secondPartyRepresentative}
-                      onChange={(e) => setSecondPartyRepresentative(e.target.value)}
-                      placeholder={lang === 'ar' ? 'بالعربية' : 'Name only, no title'}
+                      id="gcc_company_country"
+                      value={secondPartyCountry}
+                      onChange={(e) => setSecondPartyCountry(e.target.value)}
+                      placeholder={lang === 'ar' ? 'بالعربية' : 'Saudi Arabia'}
                     />
                   </div>
+                </div>
+                <div>
+                  <Label htmlFor="gcc_representative" className="text-xs">Company Representative (ممثل الشركة)</Label>
+                  <Input
+                    id="gcc_representative"
+                    value={secondPartyRepresentative}
+                    onChange={(e) => setSecondPartyRepresentative(e.target.value)}
+                    placeholder={lang === 'ar' ? 'بالعربية' : 'Name only, no title'}
+                  />
                 </div>
                 <div>
                   <Label htmlFor="gcc_rep_honorific" className="text-xs">Representative's Title (لقب الممثل)</Label>

@@ -51,6 +51,11 @@ export interface ClientContractData {
   partyType?: 'individual' | 'entity';
   secondPartyName: string;
   secondPartyCity?: string;
+  /** Free text, in whichever language the contract itself is in - no
+   * country list to keep in sync in two languages, same as every other
+   * second-party field here (city, representative name, etc). Falls back
+   * to Saudi Arabia only if left blank, not hardcoded unconditionally. */
+  secondPartyCountry?: string;
   secondPartyId?: string;
   /** Which kind of ID secondPartyId holds. Defaults to 'national_id'. */
   secondPartyIdType?: 'national_id' | 'passport';
@@ -208,12 +213,12 @@ function ClientContractDocumentEN({ data }: { data: ClientContractData }) {
         <Text style={enStyles.p}>
           {data.partyType === 'entity' ? (
             <>
-              2. (Second Party Info: {data.secondPartyName}{data.secondPartyCrNumber ? `, CR. No. (${data.secondPartyCrNumber})` : ''}, {data.secondPartyCity || 'JEDDAH'}, KSA, represented by {freeHonorific(data.secondPartyRepHonorific)} {data.secondPartyRepresentative}){'\n'}
+              2. (Second Party Info: {data.secondPartyName}{data.secondPartyCrNumber ? `, CR. No. (${data.secondPartyCrNumber})` : ''}, {data.secondPartyCity || 'JEDDAH'}, {data.secondPartyCountry || 'KSA'}, represented by {freeHonorific(data.secondPartyRepHonorific)} {data.secondPartyRepresentative}){'\n'}
               Hereby referred to as (the "Second Party")
             </>
           ) : (
             <>
-              2. (Second Party Info: {freeHonorific(data.secondPartyHonorific)} {data.secondPartyName}, KSA, {data.secondPartyCity || 'JEDDAH'}
+              2. (Second Party Info: {freeHonorific(data.secondPartyHonorific)} {data.secondPartyName}, {data.secondPartyCountry || 'KSA'}, {data.secondPartyCity || 'JEDDAH'}
               {data.secondPartyId ? `, ${data.secondPartyIdType === 'passport' ? 'Passport' : 'National ID'}#: ${data.secondPartyId}` : ''}){'\n'}
               Hereby referred to as (the "Second Party")
             </>
@@ -640,11 +645,11 @@ function ClientContractDocumentAR({ data }: { data: ClientContractData }) {
           {data.partyType === 'entity' ? (
             <>
               و معلومات الطرف الثاني: {data.secondPartyName}{data.secondPartyCrNumber ? `، سجل تجاري رقم ${data.secondPartyCrNumber}` : ''}، وعنوانها {data.secondPartyCity || 'جدة'}،
-              المملكة العربية السعودية، ويمثلها {freeHonorific(data.secondPartyRepHonorific)}/ {data.secondPartyRepresentative}، يشار إليه فيما يلي باسم "الطرف الثاني"
+              {data.secondPartyCountry || 'المملكة العربية السعودية'}، ويمثلها {freeHonorific(data.secondPartyRepHonorific)}/ {data.secondPartyRepresentative}، يشار إليه فيما يلي باسم "الطرف الثاني"
             </>
           ) : (
             <>
-              و معلومات الطرف الثاني: {freeHonorific(data.secondPartyHonorific)}/ {data.secondPartyName}، المملكة العربية السعودية، {data.secondPartyCity || 'جدة'}
+              و معلومات الطرف الثاني: {freeHonorific(data.secondPartyHonorific)}/ {data.secondPartyName}، {data.secondPartyCountry || 'المملكة العربية السعودية'}، {data.secondPartyCity || 'جدة'}
               {data.secondPartyId ? `، ${data.secondPartyIdType === 'passport' ? 'رقم جواز السفر' : 'رقم الهوية'}: ${data.secondPartyId}` : '، رقم الهوية: ..........'}
               ، يشار إليه فيما يلي باسم "الطرف الثاني"
             </>
