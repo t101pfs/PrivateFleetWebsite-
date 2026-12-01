@@ -243,6 +243,45 @@ export type Database = {
         }
         Relationships: []
       }
+      client_contracts: {
+        Row: {
+          id: string
+          flight_id: string
+          is_draft: boolean
+          version: number | null
+          contract_number: string
+          lang: string
+          form_data: Json
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          flight_id: string
+          is_draft?: boolean
+          version?: number | null
+          contract_number: string
+          lang: string
+          form_data: Json
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          flight_id?: string
+          is_draft?: boolean
+          version?: number | null
+          contract_number?: string
+          lang?: string
+          form_data?: Json
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       flight_documents: {
         Row: {
           created_at: string
@@ -2449,6 +2488,10 @@ export type Database = {
       sync_client_contract_number_floor: {
         Args: { _used: number }
         Returns: undefined
+      }
+      seal_client_contract_draft: {
+        Args: { p_flight_id: string; p_contract_number: string; p_lang: string; p_form_data: Json }
+        Returns: number
       }
       get_catering_flight_summary: {
         Args: { _flight_id: string }

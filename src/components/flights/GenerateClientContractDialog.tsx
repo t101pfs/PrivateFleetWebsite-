@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/lib/quotation-pdf';
 import { generateClientContractPdf, type ClientContractLeg } from '@/lib/client-contract-pdf';
 import { estimateFlightTime } from '@/lib/flightTime';
+import type { Json } from '@/integrations/supabase/types';
 
 interface QuotationLegRaw {
   from?: string; to?: string; route_from?: string; route_to?: string;
@@ -61,6 +62,41 @@ const PERSON_CODES: Record<string, string> = {
   'w.osman@privatefleetservices.com': '003',
   'm.baaqeel@privatefleetservices.com': '005',
 };
+
+// Everything the wizard needs to resume exactly where it was - autosaved
+// to client_contracts.form_data (is_draft row) and restored from there on
+// reopen, same shape used for a past generated revision's own form_data.
+interface ContractFormSnapshot {
+  step: 1 | 2 | 3;
+  lang: 'en' | 'ar';
+  partyType: 'individual' | 'entity';
+  secondPartyName: string;
+  secondPartyCity: string;
+  secondPartyId: string;
+  secondPartyIdType: 'national_id' | 'passport';
+  secondPartyCrNumber: string;
+  secondPartyNoCr: boolean;
+  secondPartyRepresentative: string;
+  secondPartyHonorific: string;
+  secondPartyRepHonorific: string;
+  mainPaxName: string;
+  contractEndDate: string;
+  grossPrice: string;
+  vatAmount: string;
+  signerName: string;
+  signerHonorific: 'mr' | 'mrs';
+  signerTitle: string;
+  royalTerminal: boolean;
+  secondPartySignerRole: 'passenger' | 'representative';
+  pricingNote: string;
+}
+
+interface ContractHistoryRow {
+  version: number | null;
+  contract_number: string;
+  lang: string;
+  created_at: string;
+}
 
 interface GenerateClientContractDialogProps {
   open: boolean;
@@ -128,8 +164,57 @@ export function GenerateClientContractDialog({
   // of the contract number, so Generate doesn't re-fetch the same flight.
   const [flightData, setFlightData] = useState<FlightWithClient | null>(null);
 
+  // id of this flight's current client_contracts draft row (is_draft=true) -
+  // a ref, not state, since autosave just needs to read/set it without
+  // triggering a render. null until either restored on open or first
+  // autosaved into existence.
+  const draftIdRef = useRef<string | null>(null);
+  // True while an open-time restore is actively setting form state, so the
+  // autosave effect below doesn't immediately "save" the restore right back
+  // to the row it just came from.
+  const restoringRef = useRef(false);
+  const [restoredFrom, setRestoredFrom] = useState<'draft' | 'history' | null>(null);
+  const [history, setHistory] = useState<ContractHistoryRow[]>([]);
+  const [signedAt, setSignedAt] = useState<string | null>(null);
+
+  const buildSnapshot = (): ContractFormSnapshot => ({
+    step, lang, partyType, secondPartyName, secondPartyCity, secondPartyId, secondPartyIdType,
+    secondPartyCrNumber, secondPartyNoCr, secondPartyRepresentative, secondPartyHonorific,
+    secondPartyRepHonorific, mainPaxName, contractEndDate, grossPrice, vatAmount, signerName,
+    signerHonorific, signerTitle, royalTerminal, secondPartySignerRole, pricingNote,
+  });
+
+  const applySnapshot = (s: Partial<ContractFormSnapshot>) => {
+    if (s.step) setStep(s.step);
+    setPartyType(s.partyType ?? 'individual');
+    setSecondPartyName(s.secondPartyName ?? '');
+    setSecondPartyCity(s.secondPartyCity ?? '');
+    setSecondPartyId(s.secondPartyId ?? '');
+    setSecondPartyIdType(s.secondPartyIdType ?? 'national_id');
+    setSecondPartyCrNumber(s.secondPartyCrNumber ?? '');
+    setSecondPartyNoCr(s.secondPartyNoCr ?? false);
+    setSecondPartyRepresentative(s.secondPartyRepresentative ?? '');
+    setSecondPartyHonorific(s.secondPartyHonorific ?? '');
+    setSecondPartyRepHonorific(s.secondPartyRepHonorific ?? '');
+    setMainPaxName(s.mainPaxName ?? '');
+    setContractEndDate(s.contractEndDate ?? '');
+    setGrossPrice(s.grossPrice ?? '');
+    setVatAmount(s.vatAmount ?? '');
+    setSignerName(s.signerName ?? '');
+    setSignerHonorific(s.signerHonorific ?? 'mr');
+    setSignerTitle(s.signerTitle ?? '');
+    setRoyalTerminal(s.royalTerminal ?? false);
+    setSecondPartySignerRole(s.secondPartySignerRole ?? 'representative');
+    setPricingNote(s.pricingNote ?? '');
+  };
+
   useEffect(() => {
     if (!open) return;
+    restoringRef.current = true;
+    draftIdRef.current = null;
+    setRestoredFrom(null);
+    setHistory([]);
+    setSignedAt(null);
     setStep(1);
     setLang('en');
     setPartyType('individual');
@@ -157,29 +242,103 @@ export function GenerateClientContractDialog({
 
     setIsLoadingContext(true);
     (async () => {
-      const [{ data: flight, error: flightError }, { data: peeked, error: peekError }] = await Promise.all([
+      const [
+        { data: flight, error: flightError },
+        { data: peeked, error: peekError },
+        { data: draftRow },
+        { data: sealedRows },
+      ] = await Promise.all([
         supabase
           .from('flight_requests')
-          .select('route_from, route_to, departure_date, departure_time, passengers, flight_legs, client_id, leads(company_name, first_name, last_name, address, service_type)')
+          .select('route_from, route_to, departure_date, departure_time, passengers, flight_legs, client_id, client_contract_signed_at, leads(company_name, first_name, last_name, address, service_type)')
           .eq('id', flightId)
           .single(),
         supabase.rpc('peek_next_client_contract_number'),
+        supabase.from('client_contracts').select('*').eq('flight_id', flightId).eq('is_draft', true).maybeSingle(),
+        supabase.from('client_contracts').select('*').eq('flight_id', flightId).eq('is_draft', false).order('version', { ascending: false }),
       ]);
       if (flightError) {
         toast.error(friendlyError(flightError, 'Failed to load contract details'));
         setIsLoadingContext(false);
+        restoringRef.current = false;
         return;
       }
       const flightRow = flight as unknown as FlightWithClient;
       setFlightData(flightRow);
-      if (!peekError && peeked != null) {
+      setSignedAt((flight as { client_contract_signed_at?: string | null }).client_contract_signed_at ?? null);
+      setHistory(sealedRows || []);
+
+      // Restore priority: the actively-edited draft (most up to date) first,
+      // then the last actually-generated revision (so "regenerate" starts
+      // from what was last produced, same contract number, not blank), and
+      // only suggest a brand new number when this flight has neither.
+      if (draftRow) {
+        draftIdRef.current = draftRow.id;
+        applySnapshot(draftRow.form_data as Partial<ContractFormSnapshot>);
+        setContractNumber(draftRow.contract_number);
+        setLang(draftRow.lang as 'en' | 'ar');
+        setRestoredFrom('draft');
+      } else if (sealedRows && sealedRows.length > 0) {
+        const latest = sealedRows[0];
+        applySnapshot({ ...(latest.form_data as Partial<ContractFormSnapshot>), step: 1 });
+        setContractNumber(latest.contract_number);
+        setLang(latest.lang as 'en' | 'ar');
+        setRestoredFrom('history');
+      } else if (!peekError && peeked != null) {
         const serviceCode = flightRow.leads?.service_type ? (SERVICE_TYPE_CODES[flightRow.leads.service_type] || '00') : '00';
         const personCode = (user?.email && PERSON_CODES[user.email]) || '000';
         setContractNumber(`${peeked}/${serviceCode}-${personCode}`);
       }
+      restoringRef.current = false;
       setIsLoadingContext(false);
     })();
   }, [open, flightId, defaultSecondPartyName, suggestedPrice, suggestedPricingNote, user?.email]);
+
+  // Autosaves the in-progress wizard into this flight's client_contracts
+  // draft row (debounced), so closing the dialog or refreshing the page
+  // never loses what was typed - restored on reopen above. Skipped while a
+  // restore is actively applying its own values (restoringRef), so that
+  // doesn't immediately "save" right back to the row it just came from.
+  useEffect(() => {
+    if (!open || isLoadingContext || restoringRef.current) return;
+    const snapshot = buildSnapshot();
+    const timeout = setTimeout(async () => {
+      if (draftIdRef.current) {
+        await supabase
+          .from('client_contracts')
+          .update({ contract_number: contractNumber, lang, form_data: snapshot as unknown as Json, updated_at: new Date().toISOString() })
+          .eq('id', draftIdRef.current);
+        return;
+      }
+      const { data, error } = await supabase
+        .from('client_contracts')
+        .insert({ flight_id: flightId, is_draft: true, contract_number: contractNumber, lang, form_data: snapshot as unknown as Json })
+        .select('id')
+        .single();
+      if (!error && data) {
+        draftIdRef.current = data.id;
+        return;
+      }
+      // Another tab/session created the draft row in the gap between the
+      // open-time check and this insert (the one-draft-per-flight unique
+      // index rejects a second one) - fetch the one that now exists and
+      // keep saving into that instead of erroring forever.
+      const { data: existing } = await supabase
+        .from('client_contracts')
+        .select('id')
+        .eq('flight_id', flightId)
+        .eq('is_draft', true)
+        .maybeSingle();
+      if (existing) draftIdRef.current = existing.id;
+    }, 800);
+    return () => clearTimeout(timeout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    open, isLoadingContext, flightId, step, lang, partyType, secondPartyName, secondPartyCity,
+    secondPartyId, secondPartyIdType, secondPartyCrNumber, secondPartyNoCr, secondPartyRepresentative,
+    secondPartyHonorific, secondPartyRepHonorific, mainPaxName, contractEndDate, grossPrice, vatAmount,
+    signerName, signerHonorific, signerTitle, royalTerminal, secondPartySignerRole, pricingNote, contractNumber,
+  ]);
 
   // The title field is shared across both languages — swap it to the other
   // language's default only if it still matches a default, so a title
@@ -291,7 +450,18 @@ export function GenerateClientContractDialog({
         await supabase.rpc('sync_client_contract_number_floor', { _used: usedNumber });
       }
 
-      toast.success('Contract generated — choose it below to upload once it looks right');
+      // Seals the current draft into a real, numbered revision and opens a
+      // fresh draft carrying the same contract number forward - so editing
+      // and regenerating later starts from here, not a blank form.
+      const { data: version, error: sealError } = await supabase.rpc('seal_client_contract_draft', {
+        p_flight_id: flightId,
+        p_contract_number: contractNumber.trim(),
+        p_lang: lang,
+        p_form_data: buildSnapshot() as unknown as Json,
+      });
+      if (sealError) throw sealError;
+
+      toast.success(`Contract generated (revision ${version ?? '?'}) — choose it below to upload once it looks right`);
       onOpenChange(false);
     } catch (e: unknown) {
       toast.error(friendlyError(e, 'Failed to generate contract'));
@@ -362,6 +532,33 @@ export function GenerateClientContractDialog({
             </div>
           ))}
         </div>
+
+        {signedAt && (
+          <div className="rounded-md border border-warning/40 bg-warning/10 p-2.5 text-xs text-warning-foreground">
+            This flight's Client Contract was already signed on {new Date(signedAt).toLocaleDateString('en-GB')}.
+            Regenerating creates a new, unsigned version - only do this if the signed contract genuinely needs to be redone.
+          </div>
+        )}
+        {restoredFrom === 'draft' && (
+          <p className="text-xs text-muted-foreground">Restored your unsaved draft - pick up where you left off.</p>
+        )}
+        {restoredFrom === 'history' && (
+          <p className="text-xs text-muted-foreground">
+            Starting from the last generated version of this contract (#{contractNumber}), so regenerating keeps the same reference.
+          </p>
+        )}
+        {history.length > 0 && (
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer select-none">Revision history ({history.length})</summary>
+            <ul className="mt-1 space-y-0.5 pl-3">
+              {history.map((h) => (
+                <li key={h.version}>
+                  v{h.version} · #{h.contract_number} · {h.lang === 'ar' ? 'Arabic' : 'English'} · {new Date(h.created_at).toLocaleString('en-GB')}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
 
         {step === 1 && (
           <div className="space-y-3">
