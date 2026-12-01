@@ -48,6 +48,7 @@ interface OptionDraftFields {
   availabilityStatus: string;
   aircraftNotes: string;
   quoteNote: string;
+  step?: 1 | 2 | 3;
 }
 
 interface AddFlightOptionDialogProps {
@@ -128,9 +129,6 @@ export function AddFlightOptionDialog({
   // own fields; handleSubmit's own checks below are the real source of
   // truth and still run regardless.
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  useEffect(() => {
-    if (open) setStep(1);
-  }, [open]);
 
   // Everything typed in gets auto-saved as a local draft (one per flight) and
   // restored next time this dialog opens for the same flight - Ops no longer
@@ -138,6 +136,22 @@ export function AddFlightOptionDialog({
   // Image files themselves aren't persisted this way (they can't survive
   // localStorage sensibly) - only the text/selection fields below.
   const draftKey = `pfs-option-draft-${flightId}`;
+
+  // Resumes on the step a draft was left on instead of always snapping back
+  // to Step 1 - reads localStorage fresh on every open (not just on mount)
+  // so this also picks up whatever the restore-on-mount effect below just
+  // set. No stored draft (a fresh add, or right after a submit already
+  // cleared it) falls back to Step 1 as before.
+  useEffect(() => {
+    if (!open) return;
+    try {
+      const raw = localStorage.getItem(draftKey);
+      const draft = raw ? (JSON.parse(raw) as Partial<OptionDraftFields>) : null;
+      setStep(draft?.step ?? 1);
+    } catch {
+      setStep(1);
+    }
+  }, [open, draftKey]);
 
   useEffect(() => {
     try {
@@ -183,7 +197,7 @@ export function AddFlightOptionDialog({
         yearOfMake, yearOfRefurbishment, pax, bedroomCount, range, baseAirport, isFloatingBase,
         availableTimes, useRequestedTime, basePrice, priceItems, operatorId,
         operatorVatIncluded, operatorVatPct, aircraftRegistration, baggageCapacity,
-        currency, availabilityStatus, aircraftNotes, quoteNote,
+        currency, availabilityStatus, aircraftNotes, quoteNote, step,
       };
       try {
         localStorage.setItem(draftKey, JSON.stringify(draft));
@@ -197,7 +211,7 @@ export function AddFlightOptionDialog({
     yearOfMake, yearOfRefurbishment, pax, bedroomCount, range, baseAirport, isFloatingBase,
     availableTimes, useRequestedTime, basePrice, priceItems, operatorId,
     operatorVatIncluded, operatorVatPct, aircraftRegistration, baggageCapacity,
-    currency, availabilityStatus, aircraftNotes, quoteNote,
+    currency, availabilityStatus, aircraftNotes, quoteNote, step,
   ]);
 
   const resolvedManufacturer = manufacturer === 'Other' ? customManufacturer : manufacturer;
