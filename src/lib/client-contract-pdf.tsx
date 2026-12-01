@@ -44,7 +44,10 @@ export interface ClientContractData {
   contractEndDate: string;
   /** 'individual' (default): secondPartyName is a person, secondPartyId is
    * their ID number (national ID or passport). 'entity': secondPartyName is
-   * the company name, secondPartyCrNumber/secondPartyRepresentative are required. */
+   * the company name, secondPartyRepresentative is required - secondPartyCrNumber
+   * usually is too, but is left blank for entities with no CR (e.g. a government
+   * ministry), which drops the "CR. No. (...)" clause entirely rather than
+   * printing it empty. */
   partyType?: 'individual' | 'entity';
   secondPartyName: string;
   secondPartyCity?: string;
@@ -205,7 +208,7 @@ function ClientContractDocumentEN({ data }: { data: ClientContractData }) {
         <Text style={enStyles.p}>
           {data.partyType === 'entity' ? (
             <>
-              2. (Second Party Info: {data.secondPartyName}, CR. No. ({data.secondPartyCrNumber}), {data.secondPartyCity || 'JEDDAH'}, KSA, represented by {freeHonorific(data.secondPartyRepHonorific)} {data.secondPartyRepresentative}){'\n'}
+              2. (Second Party Info: {data.secondPartyName}{data.secondPartyCrNumber ? `, CR. No. (${data.secondPartyCrNumber})` : ''}, {data.secondPartyCity || 'JEDDAH'}, KSA, represented by {freeHonorific(data.secondPartyRepHonorific)} {data.secondPartyRepresentative}){'\n'}
               Hereby referred to as (the "Second Party")
             </>
           ) : (
@@ -636,7 +639,7 @@ function ClientContractDocumentAR({ data }: { data: ClientContractData }) {
         <ArItem letter="2">
           {data.partyType === 'entity' ? (
             <>
-              و معلومات الطرف الثاني: شركة {data.secondPartyName}، سجل تجاري رقم {data.secondPartyCrNumber}، وعنوانها {data.secondPartyCity || 'جدة'}،
+              و معلومات الطرف الثاني: شركة {data.secondPartyName}{data.secondPartyCrNumber ? `، سجل تجاري رقم ${data.secondPartyCrNumber}` : ''}، وعنوانها {data.secondPartyCity || 'جدة'}،
               المملكة العربية السعودية، ويمثلها {freeHonorific(data.secondPartyRepHonorific)}/ {data.secondPartyRepresentative}، يشار إليه فيما يلي باسم "الطرف الثاني"
             </>
           ) : (

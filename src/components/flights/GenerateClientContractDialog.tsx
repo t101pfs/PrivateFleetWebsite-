@@ -95,6 +95,10 @@ export function GenerateClientContractDialog({
   const [secondPartyId, setSecondPartyId] = useState('');
   const [secondPartyIdType, setSecondPartyIdType] = useState<'national_id' | 'passport'>('national_id');
   const [secondPartyCrNumber, setSecondPartyCrNumber] = useState('');
+  // Government ministries have no commercial registration - lets Admin drop
+  // the CR requirement for this one contract instead of it being stuck
+  // required for every Entity/Company second party.
+  const [secondPartyNoCr, setSecondPartyNoCr] = useState(false);
   const [secondPartyRepresentative, setSecondPartyRepresentative] = useState('');
   const [secondPartyHonorific, setSecondPartyHonorific] = useState('');
   const [secondPartyRepHonorific, setSecondPartyRepHonorific] = useState('');
@@ -134,6 +138,7 @@ export function GenerateClientContractDialog({
     setSecondPartyId('');
     setSecondPartyIdType('national_id');
     setSecondPartyCrNumber('');
+    setSecondPartyNoCr(false);
     setSecondPartyRepresentative('');
     setSecondPartyHonorific(defaultHonorificFor('en'));
     setSecondPartyRepHonorific(defaultHonorificFor('en'));
@@ -192,7 +197,7 @@ export function GenerateClientContractDialog({
     if (!flightData) { toast.error('Contract details are still loading — try again in a moment'); return; }
     if (!secondPartyName.trim()) { toast.error(partyType === 'entity' ? 'Enter the company name' : 'Enter the second party (client) name'); return; }
     if (partyType === 'individual' && !secondPartyId.trim()) { toast.error(secondPartyIdType === 'passport' ? 'Enter the passport number' : 'Enter the national ID number'); return; }
-    if (partyType === 'entity' && !secondPartyCrNumber.trim()) { toast.error('Enter the commercial registration number'); return; }
+    if (partyType === 'entity' && !secondPartyNoCr && !secondPartyCrNumber.trim()) { toast.error('Enter the commercial registration number (or check "No CR Number" for a ministry/government entity)'); return; }
     if (partyType === 'entity' && !secondPartyCity.trim()) { toast.error('Enter the company address'); return; }
     if (partyType === 'entity' && !secondPartyRepresentative.trim()) { toast.error('Enter the company representative'); return; }
     if (!mainPaxName.trim()) { toast.error('Enter the main passenger name'); return; }
@@ -254,7 +259,7 @@ export function GenerateClientContractDialog({
         secondPartyCity: secondPartyCity.trim() || clientContact?.address || undefined,
         secondPartyId: partyType === 'individual' ? (secondPartyId.trim() || undefined) : undefined,
         secondPartyIdType: partyType === 'individual' ? secondPartyIdType : undefined,
-        secondPartyCrNumber: partyType === 'entity' ? secondPartyCrNumber.trim() : undefined,
+        secondPartyCrNumber: partyType === 'entity' && !secondPartyNoCr ? secondPartyCrNumber.trim() : undefined,
         secondPartyRepresentative: partyType === 'entity' ? secondPartyRepresentative.trim() : undefined,
         secondPartyHonorific: partyType === 'individual' ? secondPartyHonorific : undefined,
         secondPartyRepHonorific: partyType === 'entity' ? secondPartyRepHonorific : undefined,
@@ -306,7 +311,7 @@ export function GenerateClientContractDialog({
       if (!contractNumber.trim()) return 'Enter the contract number';
       if (!secondPartyName.trim()) return partyType === 'entity' ? 'Enter the company name' : 'Enter the second party (client) name';
       if (partyType === 'individual' && !secondPartyId.trim()) return secondPartyIdType === 'passport' ? 'Enter the passport number' : 'Enter the national ID number';
-      if (partyType === 'entity' && !secondPartyCrNumber.trim()) return 'Enter the commercial registration number';
+      if (partyType === 'entity' && !secondPartyNoCr && !secondPartyCrNumber.trim()) return 'Enter the commercial registration number (or check "No CR Number" for a ministry/government entity)';
       if (partyType === 'entity' && !secondPartyCity.trim()) return 'Enter the company address';
       if (partyType === 'entity' && !secondPartyRepresentative.trim()) return 'Enter the company representative';
       if (!mainPaxName.trim()) return 'Enter the main passenger name';
@@ -450,7 +455,24 @@ export function GenerateClientContractDialog({
                   </div>
                   <div>
                     <Label htmlFor="gcc_cr" className="text-xs">CR Number (رقم السجل التجاري)</Label>
-                    <Input id="gcc_cr" value={secondPartyCrNumber} onChange={(e) => setSecondPartyCrNumber(e.target.value)} placeholder="4030xxxxxx" />
+                    <Input
+                      id="gcc_cr"
+                      value={secondPartyCrNumber}
+                      onChange={(e) => setSecondPartyCrNumber(e.target.value)}
+                      placeholder="4030xxxxxx"
+                      disabled={secondPartyNoCr}
+                    />
+                    <label className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Checkbox
+                        checked={secondPartyNoCr}
+                        onCheckedChange={(checked) => {
+                          const next = checked === true;
+                          setSecondPartyNoCr(next);
+                          if (next) setSecondPartyCrNumber('');
+                        }}
+                      />
+                      No CR Number (ministry/government entity)
+                    </label>
                   </div>
                 </div>
                 <div className="grid sm:grid-cols-2 gap-2">
