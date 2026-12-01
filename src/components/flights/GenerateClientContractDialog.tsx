@@ -445,12 +445,16 @@ export function GenerateClientContractDialog({
               <>
                 <div className="grid sm:grid-cols-2 gap-2">
                   <div>
-                    <Label htmlFor="gcc_company_name" className="text-xs">Company Name (اسم الشركة)</Label>
+                    <Label htmlFor="gcc_company_name" className="text-xs">Full Legal Name (الاسم الكامل للجهة)</Label>
                     <Input
                       id="gcc_company_name"
                       value={secondPartyName}
                       onChange={(e) => setSecondPartyName(e.target.value)}
-                      placeholder={lang === 'ar' ? 'بالعربية' : 'Company Ltd.'}
+                      placeholder={
+                        secondPartyNoCr
+                          ? (lang === 'ar' ? 'مثال: وزارة البيئة والمياه والزراعة' : 'e.g. Ministry of Environment, Water and Agriculture')
+                          : (lang === 'ar' ? 'مثال: شركة ... المحدودة' : 'e.g. Company Ltd.')
+                      }
                     />
                   </div>
                   <div>

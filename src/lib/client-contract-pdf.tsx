@@ -264,7 +264,7 @@ function ClientContractDocumentEN({ data }: { data: ClientContractData }) {
             <Text style={enStyles.bold}>Note: </Text>{data.pricingNote}
           </Text>
         )}
-        <Text style={enStyles.p}>The operating of the above schedule is subject to permits,</Text>
+        <Text style={enStyles.p}>The operating of the above schedule is subject to permits.</Text>
 
         <Text style={enStyles.h2}>Article (3): Duration of the Contract</Text>
         <Text style={enStyles.p}>
@@ -639,7 +639,7 @@ function ClientContractDocumentAR({ data }: { data: ClientContractData }) {
         <ArItem letter="2">
           {data.partyType === 'entity' ? (
             <>
-              و معلومات الطرف الثاني: شركة {data.secondPartyName}{data.secondPartyCrNumber ? `، سجل تجاري رقم ${data.secondPartyCrNumber}` : ''}، وعنوانها {data.secondPartyCity || 'جدة'}،
+              و معلومات الطرف الثاني: {data.secondPartyName}{data.secondPartyCrNumber ? `، سجل تجاري رقم ${data.secondPartyCrNumber}` : ''}، وعنوانها {data.secondPartyCity || 'جدة'}،
               المملكة العربية السعودية، ويمثلها {freeHonorific(data.secondPartyRepHonorific)}/ {data.secondPartyRepresentative}، يشار إليه فيما يلي باسم "الطرف الثاني"
             </>
           ) : (
@@ -653,7 +653,7 @@ function ClientContractDocumentAR({ data }: { data: ClientContractData }) {
 
         <Text style={arStyles.h2}>التمهيد</Text>
         <Text style={arStyles.p}>
-          حيث يعمل الطرف الأول في مجال خدمات الطيران وقادر على تزويد الطرف الثاني بالرحلات المطلوبة، بناءً على توافر
+          حيث يعمل الطرف الأول في مجال خدمات الطيران وهو قادر على تزويد الطرف الثاني بالرحلات المطلوبة، بناءً على توافر
           وقدرة المشغل. وبموجب هذا العقد، اتفق الطرفان وهما بكفاءتهما الكاملة ووضعهما القانوني على الشروط والأحكام
           الخاصة بهذا العقد على النحو التالي:
         </Text>
@@ -685,7 +685,7 @@ function ClientContractDocumentAR({ data }: { data: ClientContractData }) {
           </View>
           {legs.map((leg, i) => (
             <View key={i} style={arStyles.tRow}>
-              <Text style={arStyles.tCell}>{leg.date || '2026/00/00'}</Text>
+              <Text style={arStyles.tCell}>{leg.date || '00/00/2026'}</Text>
               {/* "{from} - {to}" as one string gets reordered by Arabic's
                   right-to-left layout - correct to read, but at a glance
                   looks backwards on a document this important. Laying the
@@ -723,7 +723,7 @@ function ClientContractDocumentAR({ data }: { data: ClientContractData }) {
             <Text style={[arStyles.p, { textAlign: 'left' }]}>{data.pricingNote}</Text>
           </View>
         )}
-        <Text style={arStyles.p}>يخضع العمل بالجدول أعلاه للحصول على التصاريح،</Text>
+        <Text style={arStyles.p}>يخضع العمل بالجدول أعلاه للحصول على التصاريح.</Text>
 
         <ArHeading num="3" title="مدة العقد" />
         <Text style={arStyles.p}>
@@ -738,7 +738,7 @@ function ClientContractDocumentAR({ data }: { data: ClientContractData }) {
           <Text style={arStyles.h2RowValue}>{data.mainPaxName}</Text>
         </View>
         <Text style={arStyles.p}>
-          اتفق الطرفان على الموافقة على السعر الإجمالي للإيجار <Text style={arStyles.bold}>{priceLine(data.grossPrice, data.vatAmount, data.currency)}</Text> والذي يلتزم
+          اتفق الطرفان على الموافقة على السعر الإجمالي للإيجار والبالغ <Text style={arStyles.bold}>{priceLine(data.grossPrice, data.vatAmount, data.currency)}</Text> والذي يلتزم
           الطرف الثاني بدفعه مباشرة بعد توقيع هذا العقد. سيتم تكبد أي رسوم إضافية للمدفوعات المستلمة عن طريق بطاقة
           الائتمان والتي سيتم تحديدها وتوضيحها في نموذج تأكيد بطاقة الائتمان.
         </Text>
@@ -747,7 +747,7 @@ function ClientContractDocumentAR({ data }: { data: ClientContractData }) {
         <ArItem letter="ا">أي تغييرات في خط سير الرحلة المذكورة أعلاه.</ArItem>
         <ArItem letter="ب">استخدام الإنترنت أو الواي فاي أو الهاتف عبر الأقمار الصناعية على متن الطائرة.</ArItem>
         <ArItem letter="ت">النقل البري للركاب.</ArItem>
-        <ArItem letter="ث">حقوق امتياز الطائرة.</ArItem>
+        <ArItem letter="ث">الإتاوات.</ArItem>
         <ArItem letter="ج">التأشيرات.</ArItem>
         <ArItem letter="ح">الرسوم الحكومية{data.royalTerminal ? '' : ' - الصالة الملكية'}.</ArItem>
         <ArItem letter="خ">الرسوم الجمركية أو ما شابه ذلك كرسوم على المشغل لإزالة الجليد عن الطائرات.</ArItem>
@@ -767,14 +767,12 @@ function ClientContractDocumentAR({ data }: { data: ClientContractData }) {
           الطرف الأول.
         </Text>
 
-        <ArHeading num="5" title="المستندات" />
-        <Text style={arStyles.p}>
-          يتحمل الطرف الثاني المسؤولية عن حمل جميع الركاب المستندات المطلوبة، بما في ذلك على سبيل المثال لا الحصر:
-          جوازات السفر والتأشيرات والشهادات الصحية وغيرها، قبل مغادرة بلدهم الأصلي. إذا أخفق الراكب في تقديم مستندات
-          السفر المطلوبة، فلا يعتبر الطرف الأول مسؤولًا ويجب على الطرف الثاني التعويض عن الخسائر والتكاليف المتكبدة.
-        </Text>
-
-        <ArHeading num="6" title="تفاصيل الحساب البنكي" />
+        {/* Was printed in the opposite order from the English version (which
+            has Bank Account Details at Article 5, Documents at Article 6) -
+            since both language copies are signed as equally-valid originals
+            (Article 11), the same article number must mean the same clause
+            in both. Swapped to match. */}
+        <ArHeading num="5" title="تفاصيل الحساب البنكي" />
         <Text style={arStyles.p}>إسم البنك: البنك الأهلي السعودي</Text>
         <View style={arStyles.detailRow}>
           <Text style={arStyles.detailValue}>Private Fleet Services</Text>
@@ -788,6 +786,13 @@ function ClientContractDocumentAR({ data }: { data: ClientContractData }) {
           <Text style={arStyles.detailValue}>SA1110000013500000584200</Text>
           <Text style={arStyles.detailLabel}>رقم الآيبان:</Text>
         </View>
+
+        <ArHeading num="6" title="المستندات" />
+        <Text style={arStyles.p}>
+          يتحمل الطرف الثاني المسؤولية عن حمل جميع الركاب المستندات المطلوبة، بما في ذلك على سبيل المثال لا الحصر:
+          جوازات السفر والتأشيرات والشهادات الصحية وغيرها، قبل مغادرة بلدهم الأصلي. إذا أخفق الراكب في تقديم مستندات
+          السفر المطلوبة، فلا يعتبر الطرف الأول مسؤولًا ويجب على الطرف الثاني التعويض عن الخسائر والتكاليف المتكبدة.
+        </Text>
 
         <ArHeading num="7" title="رسوم الإلغاء / التغيير" />
         <Text style={arStyles.p}>
@@ -804,8 +809,8 @@ function ClientContractDocumentAR({ data }: { data: ClientContractData }) {
           عن الطائرات بما في ذلك أي خدمات تحديد للموقع أو عدم تحديد المواقع أو الرحلات الخالية، وأي رسوم إضافية
           للوقود يفرضها المشغل، وتكاليف التأمين ضد مخاطر الحرب، وأي إجراءات إضافية من قبل الطاقم. ولا تشمل الأسعار أي
           عمليات هبوط أو إعادة توجيه أو غرامات تأخير أو ساعات طيران إضافية؛ بالإضافة إلى خدمات طلب تقديم الطعام
-          الإضافي، واستخدام الهاتف على متن الطائرة، والرسوم المتعلقة بالوصول إلى الإنترنت، أو النقل البري وحقوق
-          امتياز الطائرة عند الاقتضاء.
+          الإضافي، واستخدام الهاتف على متن الطائرة، والرسوم المتعلقة بالوصول إلى الإنترنت، أو النقل البري والإتاوات
+          عند الاقتضاء.
         </ArItem>
         <ArItem letter="ب">في حالة تطبيق أي من التكاليف المذكورة أعلاه، يدفع الطرف الثاني الفاتورة عند استلامها والتي تتعلق بالتكاليف ذات الصلة.</ArItem>
         <ArItem letter="ت">يُسمح بجميع الرحلات الجوية حسب موافقة المشغل الخاصة بالشروط والأحكام القياسية السارية حاليًا والتي يقدمها الطرف الأول.</ArItem>
