@@ -16,6 +16,7 @@ interface QuotationLeg {
 
 interface FlightContact {
   company_name: string | null;
+  contact_name: string | null;
   first_name: string | null;
   last_name: string | null;
   email: string | null;
@@ -59,7 +60,7 @@ export function useViewQuotationPdf() {
 
       const { data: flightData, error: flightErr } = await supabase
         .from('flight_requests')
-        .select('*, clients(company_name, first_name, last_name, email, phone, mobile_number), leads(company_name, first_name, last_name, email, phone, mobile_number)')
+        .select('*, clients(company_name, contact_name, first_name, last_name, email, phone, mobile_number), leads(company_name, contact_name, first_name, last_name, email, phone, mobile_number)')
         .eq('id', flightId)
         .single();
       if (flightErr) throw flightErr;
@@ -73,9 +74,15 @@ export function useViewQuotationPdf() {
       if (optionsErr) throw optionsErr;
       const options = (optionRows || []) as unknown as FlightOption[];
 
+      // Address the actual person, not the company - same priority as
+      // usePrepareQuotation.ts (contact_name / first+last name beat
+      // company_name, which is only a last-resort fallback).
       const contact = flight.clients || flight.leads;
       const clientName = contact
-        ? [contact.first_name, contact.last_name].filter(Boolean).join(' ') || contact.company_name || flight.client_name || 'Client'
+        ? contact.contact_name
+          || [contact.first_name, contact.last_name].filter(Boolean).join(' ')
+          || contact.company_name
+          || flight.client_name || 'Client'
         : flight.client_name || 'Client';
 
       const legsRaw = flight.flight_legs;

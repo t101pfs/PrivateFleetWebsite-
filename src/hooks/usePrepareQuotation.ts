@@ -25,6 +25,7 @@ interface QuotationLeg {
 
 interface FlightContact {
   company_name: string | null;
+  contact_name: string | null;
   first_name: string | null;
   last_name: string | null;
   email: string | null;
@@ -88,7 +89,7 @@ export function usePrepareQuotation({ flightId, options, onIssued, honorific }: 
 
       const { data: flightData, error: flightErr } = await supabase
         .from('flight_requests')
-        .select('*, clients(company_name, first_name, last_name, email, phone, mobile_number), leads(company_name, first_name, last_name, email, phone, mobile_number)')
+        .select('*, clients(company_name, contact_name, first_name, last_name, email, phone, mobile_number), leads(company_name, contact_name, first_name, last_name, email, phone, mobile_number)')
         .eq('id', flightId)
         .single();
       if (flightErr) throw flightErr;
@@ -98,9 +99,18 @@ export function usePrepareQuotation({ flightId, options, onIssued, honorific }: 
       // back to the lead's own — that's the only contact info most flights
       // have at this stage, since conversion only happens once this whole
       // flow (including this quotation) is complete.
+      // The quotation's "Dear ___," greeting should address the actual
+      // person reading it, not the company they work for - contact_name
+      // (set for a company/B-B/B-G lead) or first/last name (set for an
+      // individual) both take priority over company_name, which is only a
+      // last-resort fallback when there's genuinely no person's name on file.
       const contact = flight.clients || flight.leads;
       const clientName = contact
-        ? [contact.first_name, contact.last_name].filter(Boolean).join(' ') || contact.company_name || flight.client_name || 'Client'
+        ? contact.contact_name
+          || [contact.first_name, contact.last_name].filter(Boolean).join(' ')
+          || contact.company_name
+          || flight.client_name
+          || 'Client'
         : flight.client_name || 'Client';
 
       const missing: string[] = [];
