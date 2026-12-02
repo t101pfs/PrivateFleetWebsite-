@@ -170,6 +170,70 @@ export default function LeadForm() {
   const [ownerId, setOwnerId] = useState('');
   const [priority, setPriority] = useState('medium');
   const [notes, setNotes] = useState('');
+  const [draftRestored, setDraftRestored] = useState(false);
+
+  // Everything typed into a brand-new flight (not an edit of an existing
+  // one, which already loads its own real data) auto-saves as a local
+  // draft and restores on reopen - a stray click, a crashed tab or an
+  // accidental back-navigation no longer means retyping the whole form.
+  // One slot, not per-flight, since there's no flight id yet to key it by.
+  const NEW_FLIGHT_DRAFT_KEY = 'pfs-new-flight-draft';
+
+  useEffect(() => {
+    if (isEdit) return;
+    try {
+      const raw = localStorage.getItem(NEW_FLIGHT_DRAFT_KEY);
+      if (!raw) return;
+      const draft = JSON.parse(raw) as Partial<{
+        companyName: string; contactName: string; mobileNumber: string; email: string;
+        clientCategory: string | null; serviceType: string; primaryDescriptorChoice: string;
+        customPrimaryDescriptor: string; source: string; legs: LeadFormLeg[]; cargoWeight: string;
+        specialRequests: string; customFieldValues: Record<string, string>; ownerId: string;
+        priority: string; notes: string;
+      }>;
+      if (draft.companyName !== undefined) setCompanyName(draft.companyName);
+      if (draft.contactName !== undefined) setContactName(draft.contactName);
+      if (draft.mobileNumber !== undefined) setMobileNumber(draft.mobileNumber);
+      if (draft.email !== undefined) setEmail(draft.email);
+      if (draft.clientCategory !== undefined) setClientCategory(draft.clientCategory);
+      if (draft.serviceType !== undefined) setServiceType(draft.serviceType);
+      if (draft.primaryDescriptorChoice !== undefined) setPrimaryDescriptorChoice(draft.primaryDescriptorChoice);
+      if (draft.customPrimaryDescriptor !== undefined) setCustomPrimaryDescriptor(draft.customPrimaryDescriptor);
+      if (draft.source !== undefined) setSource(draft.source);
+      if (draft.legs !== undefined && draft.legs.length > 0) setLegs(draft.legs);
+      if (draft.cargoWeight !== undefined) setCargoWeight(draft.cargoWeight);
+      if (draft.specialRequests !== undefined) setSpecialRequests(draft.specialRequests);
+      if (draft.customFieldValues !== undefined) setCustomFieldValues(draft.customFieldValues);
+      if (draft.ownerId !== undefined) setOwnerId(draft.ownerId);
+      if (draft.priority !== undefined) setPriority(draft.priority);
+      if (draft.notes !== undefined) setNotes(draft.notes);
+      setDraftRestored(true);
+    } catch {
+      // corrupted/unreadable draft - just start from a blank form
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEdit]);
+
+  useEffect(() => {
+    if (isEdit) return;
+    const timeout = setTimeout(() => {
+      const draft = {
+        companyName, contactName, mobileNumber, email, clientCategory, serviceType,
+        primaryDescriptorChoice, customPrimaryDescriptor, source, legs, cargoWeight,
+        specialRequests, customFieldValues, ownerId, priority, notes,
+      };
+      try {
+        localStorage.setItem(NEW_FLIGHT_DRAFT_KEY, JSON.stringify(draft));
+      } catch {
+        // storage full/unavailable - the form still holds its own state fine either way
+      }
+    }, 500);
+    return () => clearTimeout(timeout);
+  }, [
+    isEdit, companyName, contactName, mobileNumber, email, clientCategory, serviceType,
+    primaryDescriptorChoice, customPrimaryDescriptor, source, legs, cargoWeight,
+    specialRequests, customFieldValues, ownerId, priority, notes,
+  ]);
 
   const config = getServiceFieldConfig(serviceType);
   const primaryDescriptor = primaryDescriptorChoice === 'Other' ? customPrimaryDescriptor : primaryDescriptorChoice;
@@ -609,6 +673,9 @@ export default function LeadForm() {
       if (existingFlightId) {
         queryClient.invalidateQueries({ queryKey: ['flight-briefing-flight', existingFlightId] });
       }
+      if (!isEdit) {
+        try { localStorage.removeItem(NEW_FLIGHT_DRAFT_KEY); } catch { /* best-effort */ }
+      }
       toast.success(isEdit ? 'Flight updated successfully' : 'Flight created successfully');
       navigate(`/leads/${leadId}`);
     },
@@ -634,6 +701,13 @@ export default function LeadForm() {
           <h1 className="text-2xl font-bold tracking-tight">{isEdit ? 'Edit Flight' : 'Create New Flight'}</h1>
           <p className="text-sm text-muted-foreground">Fast capture first; service-specific details appear dynamically</p>
         </div>
+
+        {draftRestored && (
+          <div className="flex items-center gap-1.5 rounded-md bg-success/10 px-2.5 py-1.5 text-sm font-medium text-success">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            Restored your unsaved draft - pick up where you left off.
+          </div>
+        )}
 
         <div className="rounded-lg border p-6 space-y-8">
           {/* 1. Client & Contact */}
