@@ -52,6 +52,12 @@ export interface FlightRequestRow {
   client_contract_uploaded_by: string | null;
   client_contract_signed_at: string | null;
   client_contract_signed_by: string | null;
+  /** Super Admin override: lets Operations start the Flight Briefing before
+   * status_sales reaches 'confirmed' (which still requires both contracts
+   * actually signed through the normal flow), when they can personally
+   * vouch the contract is genuinely signed already. */
+  briefing_unlocked_at: string | null;
+  briefing_unlocked_by: string | null;
   client_contract_contact_name: string | null;
   client_contract_contact_email: string | null;
   client_contract_assigned_signer_id: string | null;

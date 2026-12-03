@@ -170,10 +170,16 @@ export function OperationsSourcingView({ flightId, embedded = false, afterOption
   const sourcingDone = flight?.options_status != null;
   const quotationDone = flight?.options_status === 'quotation_issued';
   const contractsDone = flight?.status_sales === 'confirmed' || flight?.status_sales === 'completed';
+  // Lets a Super Admin who can personally vouch the contract is genuinely
+  // signed (just not run through the full upload/sign flow yet) open the
+  // Flight Briefing early, without touching status_sales - that still
+  // requires both contracts actually signed, enforced at the DB level.
+  const isSuperAdmin = user?.role === 'super_admin';
+  const briefingUnlocked = contractsDone || !!flight?.briefing_unlocked_at;
   const sourcingStatus: StepStatus = sourcingDone ? 'done' : 'current';
   const quotationStatus: StepStatus = quotationDone ? 'done' : sourcingDone ? 'current' : 'upcoming';
   const contractsStatus: StepStatus = contractsDone ? 'done' : quotationDone ? 'current' : 'upcoming';
-  const briefingStatus: StepStatus = hasBriefing ? 'done' : contractsDone ? 'current' : 'upcoming';
+  const briefingStatus: StepStatus = hasBriefing ? 'done' : briefingUnlocked ? 'current' : 'upcoming';
   const feedbackDone = feedbackExists.operator && (!embedded || feedbackExists.client);
   const feedbackStatus: StepStatus = feedbackDone ? 'done' : contractsDone ? 'current' : 'upcoming';
   const currentStepId = sourcingStatus === 'current'
@@ -271,6 +277,34 @@ export function OperationsSourcingView({ flightId, embedded = false, afterOption
       toast.success(`Reopened — ${sourceMinutes} more minutes to add options`);
     },
     onError: (e: Error) => toast.error(friendlyError(e, 'Failed to reopen')),
+  });
+
+  // Super Admin override: the flight stays technically unconfirmed
+  // (status_sales, and the two real contract-signed timestamps, are
+  // untouched - that still needs both contracts actually signed through
+  // the normal flow), but lets Operations start the Flight Briefing now
+  // when someone who can personally vouch for it says the contract is
+  // genuinely already signed.
+  const unlockBriefing = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase
+        .from('flight_requests')
+        .update({ briefing_unlocked_at: new Date().toISOString(), briefing_unlocked_by: supabaseUser?.id })
+        .eq('id', flightId);
+      if (error) throw error;
+
+      await supabase.from('audit_logs').insert({
+        user_id: supabaseUser?.id,
+        action: 'briefing_unlocked_early',
+        entity_type: 'flight_request',
+        entity_id: flightId,
+      });
+    },
+    onSuccess: () => {
+      invalidateFlight();
+      toast.success('Flight Briefing unlocked — Operations can start filling it in');
+    },
+    onError: (e: Error) => toast.error(friendlyError(e, 'Failed to unlock the Flight Briefing')),
   });
 
   const notifyOptionMentions = async (aircraftNotes: string | undefined, optionId: string) => {
@@ -765,15 +799,20 @@ export function OperationsSourcingView({ flightId, embedded = false, afterOption
                   summary={
                     hasBriefing
                       ? 'Operational details saved'
-                      : contractsDone
+                      : briefingUnlocked
                         ? 'Fill in handling agents, times & permits'
                         : 'Available once the flight is confirmed'
                   }
                 />
               </AccordionTrigger>
               <AccordionContent>
-                {contractsDone ? (
+                {briefingUnlocked ? (
                   <div className="space-y-4">
+                    {!contractsDone && (
+                      <p className="text-xs text-warning">
+                        Unlocked early by a Super Admin - the flight itself isn't formally Confirmed yet (both contracts still need to be signed through the normal flow).
+                      </p>
+                    )}
                     {/* Operations only ever reaches a flight through this page
                         (Request Queue -> /flights/:id) - the client's catering
                         choices otherwise only ever surfaced on the Lead 360
@@ -783,7 +822,20 @@ export function OperationsSourcingView({ flightId, embedded = false, afterOption
                     <FlightBriefingPanel flightId={flight.id} />
                   </div>
                 ) : (
-                  <p className="text-sm text-muted-foreground">Available once the flight is confirmed.</p>
+                  <div className="space-y-2">
+                    <p className="text-sm text-muted-foreground">Available once the flight is confirmed.</p>
+                    {isSuperAdmin && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => unlockBriefing.mutate()}
+                        disabled={unlockBriefing.isPending}
+                      >
+                        {unlockBriefing.isPending ? 'Unlocking…' : 'Contract already signed? Unlock Flight Briefing now'}
+                      </Button>
+                    )}
+                  </div>
                 )}
               </AccordionContent>
             </AccordionItem>

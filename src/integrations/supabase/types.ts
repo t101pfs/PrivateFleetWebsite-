@@ -828,6 +828,8 @@ export type Database = {
           client_contract_uploaded_by: string | null
           client_contract_signed_at: string | null
           client_contract_signed_by: string | null
+          briefing_unlocked_at: string | null
+          briefing_unlocked_by: string | null
           client_contract_contact_name: string | null
           client_contract_contact_email: string | null
           client_contract_assigned_signer_id: string | null
@@ -948,6 +950,8 @@ export type Database = {
           client_contract_uploaded_by?: string | null
           client_contract_signed_at?: string | null
           client_contract_signed_by?: string | null
+          briefing_unlocked_at?: string | null
+          briefing_unlocked_by?: string | null
           client_contract_contact_name?: string | null
           client_contract_contact_email?: string | null
           client_contract_assigned_signer_id?: string | null
@@ -1068,6 +1072,8 @@ export type Database = {
           client_contract_uploaded_by?: string | null
           client_contract_signed_at?: string | null
           client_contract_signed_by?: string | null
+          briefing_unlocked_at?: string | null
+          briefing_unlocked_by?: string | null
           client_contract_contact_name?: string | null
           client_contract_contact_email?: string | null
           client_contract_assigned_signer_id?: string | null
