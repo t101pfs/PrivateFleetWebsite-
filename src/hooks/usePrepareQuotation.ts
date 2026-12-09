@@ -4,6 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { friendlyError } from '@/lib/friendlyError';
+import { fetchQuotationTemplate } from '@/lib/fetchQuotationTemplate';
 import { generateQuotationPdf, downloadBlob, formatQuoteDate, type QuotationData } from '@/lib/quotation-pdf';
 import { estimateArrival } from '@/lib/flightTime';
 import { resolveClientConfirmMinutes } from '@/components/leads/leadPipeline';
@@ -237,6 +238,7 @@ export function usePrepareQuotation({ flightId, options, onIssued, honorific }: 
         pricing,
       };
 
+      data.template = await fetchQuotationTemplate();
       const blob = await generateQuotationPdf(data);
       downloadBlob(blob, `${newQuote.quote_number}.pdf`);
 

@@ -7,7 +7,8 @@ import { AuditLogs } from '@/components/settings/AuditLogs';
 import { KPIManagement } from '@/components/settings/KPIManagement';
 import { PageAccessSettings } from '@/components/settings/PageAccessSettings';
 import { WorkflowTimersCard } from '@/components/settings/WorkflowTimersCard';
-import { Settings as SettingsIcon, FileText, Target, Lock } from 'lucide-react';
+import { QuotationLayoutSettings } from '@/components/settings/QuotationLayoutSettings';
+import { Settings as SettingsIcon, FileText, Target, Lock, FileSignature } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 
 export default function Settings() {
@@ -70,6 +71,13 @@ export default function Settings() {
                 <span className="hidden sm:inline">Page Access</span>
                 <span className="sm:hidden">Pages</span>
               </TabsTrigger>
+              {isAdminOrSuper && (
+                <TabsTrigger value="quotation-layout" className="flex items-center gap-2">
+                  <FileSignature className="h-4 w-4" />
+                  <span className="hidden sm:inline">Quotation Layout</span>
+                  <span className="sm:hidden">Quotation</span>
+                </TabsTrigger>
+              )}
             </TabsList>
           </div>
 
@@ -91,6 +99,12 @@ export default function Settings() {
           <TabsContent value="page-access" className="mt-6">
             <PageAccessSettings />
           </TabsContent>
+
+          {isAdminOrSuper && (
+            <TabsContent value="quotation-layout" className="mt-6">
+              <QuotationLayoutSettings />
+            </TabsContent>
+          )}
         </Tabs>
       </div>
     </DashboardLayout>

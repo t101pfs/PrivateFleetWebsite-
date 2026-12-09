@@ -3,6 +3,7 @@ import { Document, Page, Text, View, Image, StyleSheet, pdf } from '@react-pdf/r
 import type { FlightOption } from '@/hooks/useFlightOptions';
 import type { PricingBreakdown } from '@/components/flights/PricingBuilder';
 import logoFull from '@/assets/pf-logo-burgundy.png';
+import { DEFAULT_QUOTATION_TEMPLATE, fillTemplate, type QuotationTemplate } from '@/lib/quotationTemplate';
 
 // Matches the real PFS letterhead exactly: plain black text on white, thin
 // gray table borders, light gray alternating rows. The logo graphic is the
@@ -134,13 +135,12 @@ export interface QuotationData {
   terms?: string[];
   inclusions?: string[];
   exclusions?: string[];
+  /** Admin-editable letter wording (Settings → Quotation Layout). Falls
+   * back to the built-in default text when omitted. */
+  template?: QuotationTemplate;
 }
 
-const DEFAULT_TERMS = [
-  'All offers are subject to aircraft and crew serviceability and availability.',
-  'All quoted prices are including taxes and 15% VAT if applicable.',
-  'Any changes in routes or any additional needs may change the quoted prices.',
-];
+const DEFAULT_TERMS = DEFAULT_QUOTATION_TEMPLATE.terms;
 
 const fmt = (n: number, currency: string) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(n);
@@ -179,7 +179,13 @@ const Footer = () => (
 );
 
 export function QuotationDocument({ data }: { data: QuotationData }) {
-  const terms = data.terms?.length ? data.terms : DEFAULT_TERMS;
+  const template = data.template ?? DEFAULT_QUOTATION_TEMPLATE;
+  const vars = {
+    clientName: `${data.client.honorific ? `${data.client.honorific} ` : ''}${data.client.name || 'Sir'}`,
+    company: data.client.company,
+    quoteNumber: data.quoteNumber,
+  };
+  const terms = data.terms?.length ? data.terms : (template.terms.length ? template.terms : DEFAULT_TERMS);
 
   return (
     <Document>
@@ -190,10 +196,8 @@ export function QuotationDocument({ data }: { data: QuotationData }) {
         <Text style={styles.quoteTitle}>QUOTATION {data.quoteNumber}</Text>
         <Text style={styles.dateLabel}>Date: {data.quoteDate}</Text>
 
-        <Text style={styles.greeting}>Dear {data.client.honorific ? `${data.client.honorific} ` : ''}{data.client.name || 'Sir'},</Text>
-        <Text style={styles.introText}>
-          Thank you for your enquiry, we are pleased to give you offers for the following route :
-        </Text>
+        <Text style={styles.greeting}>{fillTemplate(template.greeting, vars)}</Text>
+        <Text style={styles.introText}>{fillTemplate(template.intro, vars)}</Text>
 
         <View style={styles.table}>
           <View style={styles.tableHeadRow}>
@@ -221,14 +225,15 @@ export function QuotationDocument({ data }: { data: QuotationData }) {
           ))}
         </View>
 
-        <View style={styles.bullets}>
-          <View style={styles.bulletRow}>
-            <Text style={styles.bulletText}>* Kindly find the Aircraft offers in the next pages with pictures.</Text>
+        {template.notes.length > 0 && (
+          <View style={styles.bullets}>
+            {template.notes.map((note, i) => (
+              <View key={i} style={styles.bulletRow}>
+                <Text style={styles.bulletText}>* {fillTemplate(note, vars)}</Text>
+              </View>
+            ))}
           </View>
-          <View style={styles.bulletRow}>
-            <Text style={styles.bulletText}>* Kindly find this Quotation Terms &amp; Conditions in the last page.</Text>
-          </View>
-        </View>
+        )}
 
         <Footer />
       </Page>
@@ -353,7 +358,7 @@ export function QuotationDocument({ data }: { data: QuotationData }) {
         <Text style={styles.sectionHeading}>Terms &amp; Conditions</Text>
         <View>
           {terms.map((tx, i) => (
-            <Text key={i} style={styles.termRow}>{i + 1}. {tx}</Text>
+            <Text key={i} style={styles.termRow}>{i + 1}. {fillTemplate(tx, vars)}</Text>
           ))}
         </View>
         <View style={styles.termRule} />

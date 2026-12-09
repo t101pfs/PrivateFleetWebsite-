@@ -16,6 +16,7 @@ import {
   Calendar,
   Clock,
   Loader2,
+  Download,
 } from 'lucide-react';
 
 interface QuoteRow {
@@ -53,6 +54,7 @@ function QuoteCard({
     <Card
       className={onClick ? 'hover:shadow-md transition-shadow cursor-pointer' + (compact ? ' opacity-70' : '') : 'opacity-70'}
       onClick={onClick}
+      title={onClick ? 'Download quotation PDF' : undefined}
     >
       <CardContent className="p-4">
         <div className="flex items-start justify-between">
@@ -90,6 +92,12 @@ function QuoteCard({
             <p className="text-xl font-bold text-accent mt-2">
               ${Number(quote.total_price).toLocaleString()}
             </p>
+            {onClick && (
+              <span className="inline-flex items-center gap-1 mt-1 text-xs text-muted-foreground">
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Download PDF
+              </span>
+            )}
           </div>
         </div>
       </CardContent>
@@ -116,8 +124,10 @@ function QuoteLine({
     <button
       type="button"
       onClick={onClick}
+      title="Download quotation PDF"
+      aria-label={`Download quotation ${quote.quote_number} as PDF`}
       className={cn(
-        'w-full flex items-center justify-between gap-3 py-2.5 px-1 text-left rounded-md hover:bg-secondary/40 transition-colors',
+        'group w-full flex items-center justify-between gap-3 py-2.5 px-1 text-left rounded-md hover:bg-secondary/40 transition-colors',
         !isCurrent && 'opacity-70'
       )}
     >
@@ -133,6 +143,7 @@ function QuoteLine({
       <div className="flex items-center gap-3 shrink-0">
         <Badge className={statusColor}>{statusLabel}</Badge>
         <span className="font-semibold text-accent w-24 text-right">${Number(quote.total_price).toLocaleString()}</span>
+        <Download className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" aria-hidden="true" />
       </div>
     </button>
   );
