@@ -138,6 +138,9 @@ export interface QuotationData {
   /** Admin-editable letter wording (Settings → Quotation Layout). Falls
    * back to the built-in default text when omitted. */
   template?: QuotationTemplate;
+  /** Uploaded company logo (data URL) from Admin Settings; the built-in
+   * PFS logo is used when omitted. */
+  logo?: string | null;
 }
 
 const DEFAULT_TERMS = DEFAULT_QUOTATION_TEMPLATE.terms;
@@ -148,7 +151,7 @@ const fmt = (n: number, currency: string) =>
 // Letterhead — cover page only, not repeated on every page like the
 // footer is; keeps the logo/address block from cluttering the aircraft,
 // photo and terms pages that follow.
-const Letterhead = () => (
+const Letterhead = ({ logo }: { logo?: string | null }) => (
   <View style={styles.letterhead}>
     <View style={styles.contactCol}>
       <Text style={styles.contactBrand}>PRIVATE FLEET SERVICES</Text>
@@ -159,7 +162,7 @@ const Letterhead = () => (
       <Text style={styles.contactLine}>www.privatefleetservices.com</Text>
     </View>
     <View style={styles.logoCol}>
-      <Image src={logoFull} style={styles.logoImg} />
+      <Image src={logo || logoFull} style={styles.logoImg} />
     </View>
   </View>
 );
@@ -191,7 +194,7 @@ export function QuotationDocument({ data }: { data: QuotationData }) {
     <Document>
       {/* ============ PAGE 1 — QUOTATION LETTER ============ */}
       <Page size="A4" style={styles.page}>
-        <Letterhead />
+        <Letterhead logo={data.logo} />
 
         <Text style={styles.quoteTitle}>QUOTATION {data.quoteNumber}</Text>
         <Text style={styles.dateLabel}>Date: {data.quoteDate}</Text>

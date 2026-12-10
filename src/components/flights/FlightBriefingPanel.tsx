@@ -11,6 +11,7 @@ import { CheckCircle2, Loader2, Plus, Trash2, FileDown, Save, RotateCcw } from '
 import { toast } from 'sonner';
 import { friendlyError } from '@/lib/friendlyError';
 import { downloadBlob } from '@/lib/quotation-pdf';
+import { fetchCompanyLogo } from '@/lib/fetchCompanyLogo';
 import { generateFlightBriefingPdf, type BriefingLeg, type BriefingPassenger } from '@/lib/flight-briefing-pdf';
 import { BriefingPassengerGrid } from '@/components/flights/BriefingPassengerGrid';
 import { BriefingDocumentsCard } from '@/components/flights/BriefingDocumentsCard';
@@ -350,7 +351,9 @@ export function FlightBriefingPanel({ flightId }: { flightId: string }) {
     try {
       const briefingNumber = briefing?.briefing_number || `FB-${new Date().getFullYear()}-${flightId.slice(0, 6).toUpperCase()}`;
 
+      const logo = await fetchCompanyLogo();
       const blob = await generateFlightBriefingPdf({
+        logo,
         briefingNumber,
         date: flight?.departure_date || '',
         aircraftType: selectedOption?.aircraft_type || '',

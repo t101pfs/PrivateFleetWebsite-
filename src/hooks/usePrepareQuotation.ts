@@ -5,6 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { friendlyError } from '@/lib/friendlyError';
 import { fetchQuotationTemplate } from '@/lib/fetchQuotationTemplate';
+import { fetchCompanyLogo } from '@/lib/fetchCompanyLogo';
 import { generateQuotationPdf, downloadBlob, formatQuoteDate, type QuotationData } from '@/lib/quotation-pdf';
 import { estimateArrival } from '@/lib/flightTime';
 import { resolveClientConfirmMinutes } from '@/components/leads/leadPipeline';
@@ -238,7 +239,7 @@ export function usePrepareQuotation({ flightId, options, onIssued, honorific }: 
         pricing,
       };
 
-      data.template = await fetchQuotationTemplate();
+      [data.template, data.logo] = await Promise.all([fetchQuotationTemplate(), fetchCompanyLogo()]);
       const blob = await generateQuotationPdf(data);
       downloadBlob(blob, `${newQuote.quote_number}.pdf`);
 

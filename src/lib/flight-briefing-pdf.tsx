@@ -61,6 +61,9 @@ export interface BriefingPassenger {
 }
 
 export interface FlightBriefingData {
+  /** Uploaded company logo (data URL) from Admin Settings; the built-in
+   * PFS logo is used when omitted. */
+  logo?: string | null;
   briefingNumber: string;
   date: string;
   aircraftType: string;
@@ -101,7 +104,7 @@ function handlingRows(data: FlightBriefingData): Array<{ route: string; text: st
   }];
 }
 
-const Letterhead = () => (
+const Letterhead = ({ logo }: { logo?: string | null }) => (
   <View>
     <Text style={styles.contactBrand}>PRIVATE FLEET SERVICES</Text>
     <Text style={styles.contactLine}>KSA, Jeddah, King Abdulaziz Rd.</Text>
@@ -110,7 +113,7 @@ const Letterhead = () => (
     <Text style={styles.contactLine}>www.privatefleetservices.com</Text>
 
     <View style={styles.logoWrap}>
-      <Image src={logoFull} style={styles.logoImg} />
+      <Image src={logo || logoFull} style={styles.logoImg} />
     </View>
   </View>
 );
@@ -138,7 +141,7 @@ export function FlightBriefingDocument({ data }: { data: FlightBriefingData }) {
   return (
     <Document>
       <Page size="A4" style={styles.page}>
-        <Letterhead />
+        <Letterhead logo={data.logo} />
 
         <Text style={styles.docTitle}>Flight Briefing</Text>
 

@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { friendlyError } from '@/lib/friendlyError';
 import { fetchQuotationTemplate } from '@/lib/fetchQuotationTemplate';
+import { fetchCompanyLogo } from '@/lib/fetchCompanyLogo';
 import { generateQuotationPdf, downloadBlob, formatQuoteDate, type QuotationData } from '@/lib/quotation-pdf';
 import { estimateArrival } from '@/lib/flightTime';
 import type { PricingBreakdown } from '@/components/flights/PricingBuilder';
@@ -177,7 +178,7 @@ export function useViewQuotationPdf() {
         pricing,
       };
 
-      data.template = await fetchQuotationTemplate();
+      [data.template, data.logo] = await Promise.all([fetchQuotationTemplate(), fetchCompanyLogo()]);
       const blob = await generateQuotationPdf(data);
       // window.open on a blob: URL only ever opened an inline viewer tab -
       // there was no way to actually save the file from it, especially in
