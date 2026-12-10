@@ -9,6 +9,7 @@ import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
 import { Loader2, Save, Upload, Trash2 } from 'lucide-react';
 import { COMPANY_LOGO_KEY } from '@/lib/fetchCompanyLogo';
+import { useAuth } from '@/contexts/AuthContext';
 import defaultLogo from '@/assets/pf-logo-burgundy.png';
 
 // Stored inline (as a data URL) in system_settings, so keep it small.
@@ -37,6 +38,10 @@ const defaultSettings = {
 };
 
 export function SystemSettings() {
+  const { user } = useAuth();
+  // The document logo is Super Admin-only; Admins see and save every other
+  // setting on this page as before.
+  const canEditLogo = user?.role === 'super_admin';
   const [settings, setSettings] = useState(defaultSettings);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -89,6 +94,9 @@ export function SystemSettings() {
     try {
       // Upsert each setting
       for (const [key, value] of Object.entries(settings)) {
+        // Never let a non-Super Admin save write the logo row (not even
+        // the value it loaded), so it can't clobber a newer upload.
+        if (key === COMPANY_LOGO_KEY && !canEditLogo) continue;
         const { error } = await supabase
           .from('system_settings')
           .upsert({
@@ -166,6 +174,7 @@ export function SystemSettings() {
             </div>
           </div>
 
+          {canEditLogo && (<>
           <Separator />
 
           <div className="space-y-3">
@@ -216,6 +225,7 @@ export function SystemSettings() {
               {settings[COMPANY_LOGO_KEY] ? 'Custom logo selected.' : 'Using the built-in logo.'} Click Save Settings to apply.
             </p>
           </div>
+          </>)}
         </CardContent>
       </Card>
 
