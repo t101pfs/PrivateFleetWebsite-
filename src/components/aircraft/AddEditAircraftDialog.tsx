@@ -177,22 +177,27 @@ export function AddEditAircraftDialog({ aircraft, open, onOpenChange }: AddEditA
         const { error } = await supabase.from('aircraft').update(payload).eq('id', aircraft.id);
         if (error) throw error;
       } else {
-        const initial = availability.status === 'unknown' && !availability.reason.trim() && !availability.notes.trim()
-          ? { availability_status: null }
-          : {
-              availability_status: availability.status,
-              available_again_at: availableAgainAtFromForm(availability),
-              availability_reason: availability.reason.trim() || null,
-              availability_notes: availability.notes.trim() || null,
-            };
+        // Only send the availability columns when something was actually
+        // set, so adding an aircraft with the defaults sends exactly what it
+        // did before this feature.
+        const av = availability;
+        const hasAvailability = av.status !== 'unknown' || !!av.reason.trim() || !!av.notes.trim() || !!av.returnDate;
+        const hasAssignment = !!av.responsibleRepId || !!av.opsUpdaterId || av.reminderFrequency !== 'off';
         const { error } = await supabase.from('aircraft').insert([{
           ...payload,
-          ...initial,
-          responsible_rep_id: availability.responsibleRepId || null,
-          ops_updater_id: availability.opsUpdaterId || null,
-          reminder_frequency: availability.reminderFrequency,
-          reminder_in_app: availability.reminderInApp,
-          reminder_email: availability.reminderEmail,
+          ...(hasAvailability && {
+            availability_status: av.status,
+            available_again_at: availableAgainAtFromForm(av),
+            availability_reason: av.reason.trim() || null,
+            availability_notes: av.notes.trim() || null,
+          }),
+          ...(hasAssignment && {
+            responsible_rep_id: av.responsibleRepId || null,
+            ops_updater_id: av.opsUpdaterId || null,
+            reminder_frequency: av.reminderFrequency,
+            reminder_in_app: av.reminderInApp,
+            reminder_email: av.reminderEmail,
+          }),
         }]);
         if (error) {
           if (error.code === '23505') throw new Error(`An aircraft with tail number "${payload.tail_number}" already exists`);

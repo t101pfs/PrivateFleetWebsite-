@@ -269,15 +269,9 @@ export function AddFlightOptionDialog({
   const { data: existingAircraft = [] } = useQuery({
     queryKey: ['aircraft-for-assignment'],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('aircraft')
-        .select('id, tail_number, manufacturer, model, seating_capacity, base_airport, operator_id, images, category, layout_image, baggage_capacity, availability_status, available_again_at, availability_reason, availability_updated_at, operators(name)')
-        .order('tail_number');
-      if (error) throw error;
-      // category/layout_image/baggage_capacity are newer columns - the
-      // generated Supabase types won't know about them until regenerated
-      // against the live schema, hence the unknown round-trip here.
-      return data as unknown as Array<{
+      const base = 'id, tail_number, manufacturer, model, seating_capacity, base_airport, operator_id, images, category, layout_image, baggage_capacity, operators(name)';
+      const availability = 'availability_status, available_again_at, availability_reason, availability_updated_at';
+      type Row = {
         id: string; tail_number: string; manufacturer: string | null; model: string | null;
         seating_capacity: number | null; base_airport: string | null; operator_id: string | null;
         images: string[] | null; category: string | null; layout_image: string | null;
@@ -285,7 +279,18 @@ export function AddFlightOptionDialog({
         availability_status: string | null; available_again_at: string | null;
         availability_reason: string | null; availability_updated_at: string | null;
         operators: { name: string } | null;
-      }>;
+      };
+      const withAvailability = await supabase.from('aircraft').select(`${base}, ${availability}`).order('tail_number');
+      if (!withAvailability.error) return withAvailability.data as unknown as Row[];
+      // A database without the availability migration has no such columns.
+      // Keep the picker working (shown as Availability Unknown) instead of
+      // hiding it because the whole query failed.
+      const { data, error } = await supabase.from('aircraft').select(base).order('tail_number');
+      if (error) throw error;
+      return (data as unknown as Row[]).map((ac) => ({
+        ...ac,
+        availability_status: null, available_again_at: null, availability_reason: null, availability_updated_at: null,
+      }));
     },
     enabled: open,
   });
