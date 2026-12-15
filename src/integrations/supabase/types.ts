@@ -16,6 +16,26 @@ export type Database = {
     Tables: {
       aircraft: {
         Row: {
+          baggage_capacity: string | null
+          category: string | null
+          layout_image: string | null
+          availability_notes: string | null
+          availability_reason: string | null
+          availability_status: string | null
+          availability_updated_at: string | null
+          availability_updated_by: string | null
+          availability_updated_by_name: string | null
+          availability_version: number
+          available_again_at: string | null
+          last_reminder_at: string | null
+          next_reminder_at: string | null
+          ops_updater_id: string | null
+          ops_updater_name: string | null
+          reminder_email: boolean
+          reminder_frequency: string
+          reminder_in_app: boolean
+          responsible_rep_id: string | null
+          responsible_rep_name: string | null
           aircraft_type: string
           amenities: string[] | null
           base_airport: string | null
@@ -39,6 +59,26 @@ export type Database = {
           year_of_manufacture: number | null
         }
         Insert: {
+          baggage_capacity?: string | null
+          category?: string | null
+          layout_image?: string | null
+          availability_notes?: string | null
+          availability_reason?: string | null
+          availability_status?: string | null
+          availability_updated_at?: string | null
+          availability_updated_by?: string | null
+          availability_updated_by_name?: string | null
+          availability_version?: number
+          available_again_at?: string | null
+          last_reminder_at?: string | null
+          next_reminder_at?: string | null
+          ops_updater_id?: string | null
+          ops_updater_name?: string | null
+          reminder_email?: boolean
+          reminder_frequency?: string
+          reminder_in_app?: boolean
+          responsible_rep_id?: string | null
+          responsible_rep_name?: string | null
           aircraft_type: string
           amenities?: string[] | null
           base_airport?: string | null
@@ -62,6 +102,26 @@ export type Database = {
           year_of_manufacture?: number | null
         }
         Update: {
+          baggage_capacity?: string | null
+          category?: string | null
+          layout_image?: string | null
+          availability_notes?: string | null
+          availability_reason?: string | null
+          availability_status?: string | null
+          availability_updated_at?: string | null
+          availability_updated_by?: string | null
+          availability_updated_by_name?: string | null
+          availability_version?: number
+          available_again_at?: string | null
+          last_reminder_at?: string | null
+          next_reminder_at?: string | null
+          ops_updater_id?: string | null
+          ops_updater_name?: string | null
+          reminder_email?: boolean
+          reminder_frequency?: string
+          reminder_in_app?: boolean
+          responsible_rep_id?: string | null
+          responsible_rep_name?: string | null
           aircraft_type?: string
           amenities?: string[] | null
           base_airport?: string | null
@@ -90,6 +150,97 @@ export type Database = {
             columns: ["operator_id"]
             isOneToOne: false
             referencedRelation: "operators"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      aircraft_availability_history: {
+        Row: {
+          aircraft_id: string
+          available_again_at: string | null
+          changed_at: string
+          changed_by: string | null
+          changed_by_name: string | null
+          id: string
+          new_status: string | null
+          notes: string | null
+          previous_available_again_at: string | null
+          previous_status: string | null
+          reason: string | null
+          version: number
+        }
+        Insert: {
+          aircraft_id: string
+          available_again_at?: string | null
+          changed_at?: string
+          changed_by?: string | null
+          changed_by_name?: string | null
+          id?: string
+          new_status?: string | null
+          notes?: string | null
+          previous_available_again_at?: string | null
+          previous_status?: string | null
+          reason?: string | null
+          version: number
+        }
+        Update: {
+          aircraft_id?: string
+          available_again_at?: string | null
+          changed_at?: string
+          changed_by?: string | null
+          changed_by_name?: string | null
+          id?: string
+          new_status?: string | null
+          notes?: string | null
+          previous_available_again_at?: string | null
+          previous_status?: string | null
+          reason?: string | null
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "aircraft_availability_history_aircraft_id_fkey"
+            columns: ["aircraft_id"]
+            isOneToOne: false
+            referencedRelation: "aircraft"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      aircraft_availability_reminders: {
+        Row: {
+          aircraft_id: string
+          channel: string
+          due_at: string
+          id: string
+          notification_id: string | null
+          recipient_id: string | null
+          sent_at: string
+        }
+        Insert: {
+          aircraft_id: string
+          channel: string
+          due_at: string
+          id?: string
+          notification_id?: string | null
+          recipient_id?: string | null
+          sent_at?: string
+        }
+        Update: {
+          aircraft_id?: string
+          channel?: string
+          due_at?: string
+          id?: string
+          notification_id?: string | null
+          recipient_id?: string | null
+          sent_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "aircraft_availability_reminders_aircraft_id_fkey"
+            columns: ["aircraft_id"]
+            isOneToOne: false
+            referencedRelation: "aircraft"
             referencedColumns: ["id"]
           },
         ]
@@ -2450,6 +2601,22 @@ export type Database = {
       confirm_flight_availability: {
         Args: { p_commission: number; p_final_cost: number; p_flight_id: string }
         Returns: undefined
+      }
+      update_aircraft_availability: {
+        Args: {
+          p_aircraft_id: string
+          p_available_again_at: string | null
+          p_expected_version: number
+          p_notes: string | null
+          p_ops_updater_id: string | null
+          p_reason: string | null
+          p_reminder_email: boolean
+          p_reminder_frequency: string
+          p_reminder_in_app: boolean
+          p_responsible_rep_id: string | null
+          p_status: string
+        }
+        Returns: Database["public"]["Tables"]["aircraft"]["Row"]
       }
       report_aircraft_unavailable: {
         Args: { p_flight_id: string; p_note: string }

@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { Loader2, Plus, X, Building2, ChevronsUpDown, Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Loader2, Plus, X, Building2, ChevronsUpDown, Check, ChevronLeft, ChevronRight, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { friendlyError } from '@/lib/friendlyError';
@@ -20,6 +20,9 @@ import { AirportAutocomplete } from '@/components/flights/AirportAutocomplete';
 import { AIRCRAFT_CATEGORIES, AIRCRAFT_MANUFACTURERS, AIRCRAFT_MODELS_BY_MANUFACTURER } from './aircraftCatalog';
 import { estimateFlightTime } from '@/lib/flightTime';
 import { AircraftImageGallery, type GalleryImage } from './AircraftImageGallery';
+import { AvailabilityBadge } from '@/components/aircraft/AvailabilityBadge';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { AVAILABILITY_META, formatAppDateTime, isConfirmedAvailable, normalizeAvailability } from '@/lib/aircraftAvailability';
 
 interface OptionDraftFields {
   tailNumber: string;
@@ -123,6 +126,7 @@ export function AddFlightOptionDialog({
   const [galleryImages, setGalleryImages] = useState<GalleryImage[]>([]);
   const [isUploadingImages, setIsUploadingImages] = useState(false);
   const [existingAircraftOpen, setExistingAircraftOpen] = useState(false);
+  const [pickedAircraftId, setPickedAircraftId] = useState<string | null>(null);
 
   // Split into steps so this long form doesn't feel like one giant
   // scrolling page, especially on a phone - each step gates on just its
@@ -267,7 +271,7 @@ export function AddFlightOptionDialog({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('aircraft')
-        .select('id, tail_number, manufacturer, model, seating_capacity, base_airport, operator_id, images, category, layout_image, baggage_capacity, operators(name)')
+        .select('id, tail_number, manufacturer, model, seating_capacity, base_airport, operator_id, images, category, layout_image, baggage_capacity, availability_status, available_again_at, availability_reason, availability_updated_at, operators(name)')
         .order('tail_number');
       if (error) throw error;
       // category/layout_image/baggage_capacity are newer columns - the
@@ -278,16 +282,25 @@ export function AddFlightOptionDialog({
         seating_capacity: number | null; base_airport: string | null; operator_id: string | null;
         images: string[] | null; category: string | null; layout_image: string | null;
         baggage_capacity: string | null;
+        availability_status: string | null; available_again_at: string | null;
+        availability_reason: string | null; availability_updated_at: string | null;
         operators: { name: string } | null;
       }>;
     },
     enabled: open,
   });
 
+  // The picked aircraft, as long as the tail number still matches it (typing
+  // a different tail number means it is no longer that aircraft).
+  const pickedAircraft = existingAircraft.find(
+    (a) => a.id === pickedAircraftId && a.tail_number.trim().toUpperCase() === tailNumber.trim().toUpperCase()
+  );
+
   const applyExistingAircraft = (aircraftId: string) => {
     const ac = existingAircraft.find((a) => a.id === aircraftId);
     if (!ac) return;
 
+    setPickedAircraftId(ac.id);
     setTailNumber(ac.tail_number);
     setAircraftRegistration(ac.tail_number);
 
@@ -390,7 +403,9 @@ export function AddFlightOptionDialog({
       // would otherwise fail every time that tail number comes up again.
       const { data: aircraft, error } = await supabase
         .from('aircraft')
-        .upsert([{ ...data, status: 'available' }], { onConflict: 'tail_number' })
+        // No status here: reusing an aircraft for an option must not change
+        // its tracked availability (the database derives the legacy status).
+        .upsert([data], { onConflict: 'tail_number' })
         .select()
         .single();
       if (error) throw error;
@@ -562,6 +577,7 @@ export function AddFlightOptionDialog({
   };
 
   const resetForm = () => {
+    setPickedAircraftId(null);
     setTailNumber('');
     setCategory('');
     setManufacturer('');
@@ -733,9 +749,18 @@ export function AddFlightOptionDialog({
                                   applyExistingAircraft(ac.id);
                                   setExistingAircraftOpen(false);
                                 }}
+                                className="flex items-start justify-between gap-3"
                               >
-                                {ac.tail_number} — {[ac.manufacturer, ac.model].filter(Boolean).join(' ')}
-                                {ac.operators?.name ? ` · ${ac.operators.name}` : ''}
+                                <span className="min-w-0">
+                                  {ac.tail_number} — {[ac.manufacturer, ac.model].filter(Boolean).join(' ')}
+                                  {ac.operators?.name ? ` · ${ac.operators.name}` : ''}
+                                </span>
+                                <AvailabilityBadge
+                                  status={ac.availability_status}
+                                  availableAgainAt={ac.available_again_at}
+                                  showReturn
+                                  className="shrink-0 text-right"
+                                />
                               </CommandItem>
                             ))}
                           </CommandGroup>
@@ -743,6 +768,27 @@ export function AddFlightOptionDialog({
                       </Command>
                     </PopoverContent>
                   </Popover>
+                  {pickedAircraft && !isConfirmedAvailable(pickedAircraft.availability_status) && (
+                    <Alert variant="destructive" className="mt-2">
+                      <AlertTriangle className="h-4 w-4" />
+                      <AlertTitle>
+                        {pickedAircraft.tail_number} is not confirmed available
+                        {` (${AVAILABILITY_META[normalizeAvailability(pickedAircraft.availability_status)].label})`}
+                      </AlertTitle>
+                      <AlertDescription className="space-y-0.5">
+                        {pickedAircraft.availability_reason && <p>Reason: {pickedAircraft.availability_reason}</p>}
+                        {pickedAircraft.available_again_at && (
+                          <p>Expected available again: {formatAppDateTime(pickedAircraft.available_again_at)} (not confirmed)</p>
+                        )}
+                        <p>
+                          {pickedAircraft.availability_updated_at
+                            ? `Last reported ${formatAppDateTime(pickedAircraft.availability_updated_at)}.`
+                            : 'No availability update has been recorded.'}{' '}
+                          Check with the operator before offering it.
+                        </p>
+                      </AlertDescription>
+                    </Alert>
+                  )}
                 </div>
               )}
 

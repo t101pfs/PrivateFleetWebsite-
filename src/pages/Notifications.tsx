@@ -46,6 +46,8 @@ export default function Notifications() {
     markAsRead.mutate(notification.id);
     if (notification.flight_id) {
       navigate(`/flights/${notification.flight_id}`);
+    } else if (notification.metadata?.kind === 'aircraft_availability_reminder' && notification.metadata?.aircraft_id) {
+      navigate(`/aircraft?update=${notification.metadata.aircraft_id}`);
     }
   };
 

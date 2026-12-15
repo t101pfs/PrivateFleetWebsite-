@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
@@ -9,6 +10,12 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { AvailabilityBadge } from '@/components/aircraft/AvailabilityBadge';
+import { AvailabilityOverview } from '@/components/aircraft/AvailabilityOverview';
+import { UpdateAvailabilityDialog } from '@/components/aircraft/UpdateAvailabilityDialog';
+import { useAuth } from '@/contexts/AuthContext';
+import { canManageAircraft } from '@/hooks/useAircraftAvailability';
+import { REMINDER_FREQUENCY_LABEL, formatAppDateTime, type ReminderFrequency } from '@/lib/aircraftAvailability';
 import {
   Plus,
   Search,
@@ -20,13 +27,8 @@ import {
   Phone,
   Pencil,
   Wifi,
+  RefreshCw,
 } from 'lucide-react';
-
-const AIRCRAFT_STATUS_BADGE: Record<string, string> = {
-  available: 'bg-success/10 text-success',
-  maintenance: 'bg-warning/10 text-warning',
-  unavailable: 'bg-muted text-muted-foreground',
-};
 
 const OPERATOR_STATUS_BADGE: Record<string, string> = {
   active: 'bg-success/10 text-success',
@@ -41,6 +43,10 @@ export default function Aircraft() {
   const [aircraftDialogOpen, setAircraftDialogOpen] = useState(false);
   const [editOperator, setEditOperator] = useState<OperatorRow | null>(null);
   const [operatorDialogOpen, setOperatorDialogOpen] = useState(false);
+  const [updateAircraftId, setUpdateAircraftId] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { user } = useAuth();
+  const canUpdateAvailability = canManageAircraft(user?.role);
 
   const { data: aircraft = [], isLoading: aircraftLoading } = useQuery({
     queryKey: ['aircraft-list'],
@@ -69,6 +75,22 @@ export default function Aircraft() {
     }
     return counts;
   }, [aircraft]);
+
+  // Dialogs read the latest row from the list (kept fresh by invalidation
+  // and realtime) rather than a snapshot taken when they opened.
+  const aircraftById = useMemo(() => new Map(aircraft.map((ac) => [ac.id, ac])), [aircraft]);
+  const updateAircraft = updateAircraftId ? aircraftById.get(updateAircraftId) ?? null : null;
+  const detailAircraft = viewAircraft ? aircraftById.get(viewAircraft.id) ?? viewAircraft : null;
+  const operatorName = (operatorId: string | null) => (operatorId ? operatorById.get(operatorId)?.name ?? null : null);
+
+  // Deep link from an availability reminder: /aircraft?update=<id>
+  useEffect(() => {
+    const id = searchParams.get('update');
+    if (!id || aircraftLoading) return;
+    if (aircraftById.has(id) && canUpdateAvailability) setUpdateAircraftId(id);
+    searchParams.delete('update');
+    setSearchParams(searchParams, { replace: true });
+  }, [searchParams, setSearchParams, aircraftById, aircraftLoading, canUpdateAvailability]);
 
   const filteredAircraft = aircraft.filter((ac) =>
     [ac.tail_number, ac.model, ac.manufacturer, ac.aircraft_type].some((v) => v?.toLowerCase().includes(searchQuery.toLowerCase()))
@@ -120,6 +142,14 @@ export default function Aircraft() {
           </div>
 
           <TabsContent value="aircraft" className="mt-0 space-y-4">
+            {!aircraftLoading && aircraft.length > 0 && (
+              <AvailabilityOverview
+                aircraft={aircraft}
+                operatorName={operatorName}
+                canUpdate={canUpdateAvailability}
+                onUpdate={(ac) => setUpdateAircraftId(ac.id)}
+              />
+            )}
             <div className="flex justify-end">
               <Button onClick={openAddAircraft} className="bg-accent hover:bg-accent/90 text-accent-foreground gap-2">
                 <Plus className="h-5 w-5" />
@@ -186,18 +216,21 @@ export default function Aircraft() {
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between mt-4 pt-4 border-t border-border">
-                        <div>
-                          <Badge variant="secondary" className={`text-xs border-0 ${AIRCRAFT_STATUS_BADGE[ac.status || 'available']}`}>
-                            {ac.status === 'maintenance' ? 'In Maintenance' : ac.status === 'unavailable' ? 'Unavailable' : 'Available'}
-                          </Badge>
-                          {ac.status === 'maintenance' && ac.maintenance_end && (
-                            <p className="text-[11px] text-muted-foreground mt-1">
-                              Until {new Date(ac.maintenance_end).toLocaleDateString()}
-                            </p>
+                      <div className="flex items-center justify-between gap-2 mt-4 pt-4 border-t border-border">
+                        <AvailabilityBadge status={ac.availability_status} availableAgainAt={ac.available_again_at} showReturn />
+                        <div className="flex gap-1 shrink-0">
+                          {canUpdateAvailability && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-11 w-11"
+                              aria-label={`Update availability for ${ac.tail_number}`}
+                              title="Update Availability"
+                              onClick={() => setUpdateAircraftId(ac.id)}
+                            >
+                              <RefreshCw className="h-3.5 w-3.5" />
+                            </Button>
                           )}
-                        </div>
-                        <div className="flex gap-1">
                           <Button variant="ghost" size="sm" onClick={() => setViewAircraft(ac)}>View Details</Button>
                           <Button variant="ghost" size="icon" className="h-11 w-11" onClick={() => openEditAircraft(ac)}>
                             <Pencil className="h-3.5 w-3.5" />
@@ -288,26 +321,82 @@ export default function Aircraft() {
         </Tabs>
 
         {/* Aircraft Detail Dialog */}
-        <Dialog open={!!viewAircraft} onOpenChange={(open) => !open && setViewAircraft(null)}>
+        <Dialog open={!!detailAircraft} onOpenChange={(open) => !open && setViewAircraft(null)}>
           <DialogContent className="w-[95vw] max-w-[1400px] max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <Plane className="h-5 w-5 text-primary" />
-                {viewAircraft?.model || viewAircraft?.tail_number}
+                {detailAircraft?.model || detailAircraft?.tail_number}
               </DialogTitle>
             </DialogHeader>
-            {viewAircraft && (
+            {detailAircraft && (
               <div className="space-y-4">
-                {viewAircraft.images && viewAircraft.images.length > 0 && (
+                <div className="rounded-lg border border-border p-4 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <p className="text-sm text-muted-foreground">Availability</p>
+                      <AvailabilityBadge status={detailAircraft.availability_status} availableAgainAt={detailAircraft.available_again_at} showReturn />
+                    </div>
+                    {canUpdateAvailability && (
+                      <Button size="sm" className="gap-2" onClick={() => setUpdateAircraftId(detailAircraft.id)}>
+                        <RefreshCw className="h-4 w-4" />
+                        Update Availability
+                      </Button>
+                    )}
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2 text-sm">
+                    {detailAircraft.availability_reason && (
+                      <div>
+                        <p className="text-muted-foreground">Reason</p>
+                        <p className="font-medium">{detailAircraft.availability_reason}</p>
+                      </div>
+                    )}
+                    <div>
+                      <p className="text-muted-foreground">Last updated</p>
+                      <p className="font-medium">
+                        {detailAircraft.availability_updated_at
+                          ? `${formatAppDateTime(detailAircraft.availability_updated_at)}${detailAircraft.availability_updated_by_name ? ` · ${detailAircraft.availability_updated_by_name}` : ''}`
+                          : 'Never updated'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">Responsible Representative</p>
+                      <p className="font-medium">{detailAircraft.responsible_rep_name || 'Not assigned'}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">Operations Updater</p>
+                      <p className="font-medium">{detailAircraft.ops_updater_name || 'Not assigned'}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">Reminders</p>
+                      <p className="font-medium">
+                        {REMINDER_FREQUENCY_LABEL[(detailAircraft.reminder_frequency as ReminderFrequency) || 'off'] ?? 'Off'}
+                        {detailAircraft.reminder_frequency !== 'off' &&
+                          ` · ${[detailAircraft.reminder_in_app && 'In-app', detailAircraft.reminder_email && 'Email'].filter(Boolean).join(' + ')}`}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">Next follow-up</p>
+                      <p className="font-medium">{detailAircraft.next_reminder_at ? formatAppDateTime(detailAircraft.next_reminder_at) : '—'}</p>
+                    </div>
+                    {detailAircraft.availability_notes && (
+                      <div className="sm:col-span-2">
+                        <p className="text-muted-foreground">Availability notes</p>
+                        <p>{detailAircraft.availability_notes}</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {detailAircraft.images && detailAircraft.images.length > 0 && (
                   <div className="flex gap-2 overflow-x-auto touch-pan-x overscroll-x-contain" style={{ WebkitOverflowScrolling: 'touch' }}>
-                    {viewAircraft.images.map((url) => (
+                    {detailAircraft.images.map((url) => (
                       <button
                         key={url}
                         type="button"
                         onClick={() => setLightboxImage(url)}
                         className="shrink-0 cursor-zoom-in touch-manipulation"
                       >
-                        <img src={url} alt={viewAircraft.tail_number} className="h-72 w-[26rem] object-cover rounded-md border border-border hover:opacity-90 transition-opacity" />
+                        <img src={url} alt={detailAircraft.tail_number} className="h-72 w-[26rem] object-cover rounded-md border border-border hover:opacity-90 transition-opacity" />
                       </button>
                     ))}
                   </div>
@@ -315,63 +404,54 @@ export default function Aircraft() {
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <p className="text-sm text-muted-foreground">Tail Number</p>
-                    <p className="font-mono font-medium">{viewAircraft.tail_number}</p>
+                    <p className="font-mono font-medium">{detailAircraft.tail_number}</p>
                   </div>
                   <div>
                     <p className="text-sm text-muted-foreground">Type</p>
-                    <p className="font-medium">{viewAircraft.aircraft_type}</p>
+                    <p className="font-medium">{detailAircraft.aircraft_type}</p>
                   </div>
-                  {viewAircraft.base_airport && (
+                  {detailAircraft.base_airport && (
                     <div>
                       <p className="text-sm text-muted-foreground">Base Airport</p>
-                      <p className="font-medium">{viewAircraft.base_airport}</p>
+                      <p className="font-medium">{detailAircraft.base_airport}</p>
                     </div>
                   )}
-                  {viewAircraft.seating_capacity != null && (
+                  {detailAircraft.seating_capacity != null && (
                     <div>
                       <p className="text-sm text-muted-foreground">Capacity</p>
-                      <p className="font-medium">{viewAircraft.seating_capacity} passengers</p>
+                      <p className="font-medium">{detailAircraft.seating_capacity} passengers</p>
                     </div>
                   )}
-                  {viewAircraft.cruise_speed_kts != null && (
+                  {detailAircraft.cruise_speed_kts != null && (
                     <div>
                       <p className="text-sm text-muted-foreground">Cruise Speed</p>
-                      <p className="font-medium">{viewAircraft.cruise_speed_kts} kts</p>
+                      <p className="font-medium">{detailAircraft.cruise_speed_kts} kts</p>
                     </div>
                   )}
-                  {viewAircraft.max_range_nm != null && (
+                  {detailAircraft.max_range_nm != null && (
                     <div>
                       <p className="text-sm text-muted-foreground">Max Range</p>
-                      <p className="font-medium">{viewAircraft.max_range_nm} nm</p>
+                      <p className="font-medium">{detailAircraft.max_range_nm} nm</p>
                     </div>
                   )}
                   <div>
                     <p className="text-sm text-muted-foreground">Internet / Wi-Fi</p>
-                    <p className="font-medium">{viewAircraft.amenities?.includes('wifi') ? 'Onboard' : 'Not available'}</p>
+                    <p className="font-medium">{detailAircraft.amenities?.includes('wifi') ? 'Onboard' : 'Not available'}</p>
                   </div>
-                  {viewAircraft.hourly_rate != null && (
+                  {detailAircraft.hourly_rate != null && (
                     <div>
                       <p className="text-sm text-muted-foreground">Hourly Rate</p>
-                      <p className="font-medium">${viewAircraft.hourly_rate.toLocaleString()}</p>
-                    </div>
-                  )}
-                  {viewAircraft.status === 'maintenance' && viewAircraft.maintenance_end && (
-                    <div>
-                      <p className="text-sm text-muted-foreground">In Maintenance</p>
-                      <p className="font-medium">
-                        {viewAircraft.maintenance_start ? `${new Date(viewAircraft.maintenance_start).toLocaleDateString()} – ` : ''}
-                        {new Date(viewAircraft.maintenance_end).toLocaleDateString()}
-                      </p>
+                      <p className="font-medium">${detailAircraft.hourly_rate.toLocaleString()}</p>
                     </div>
                   )}
                 </div>
-                {viewAircraft.notes && (
+                {detailAircraft.notes && (
                   <div className="pt-2 border-t">
                     <p className="text-sm text-muted-foreground mb-1">Notes</p>
-                    <p className="text-sm">{viewAircraft.notes}</p>
+                    <p className="text-sm">{detailAircraft.notes}</p>
                   </div>
                 )}
-                {viewAircraft.operator_id && operatorById.get(viewAircraft.operator_id) && (
+                {detailAircraft.operator_id && operatorById.get(detailAircraft.operator_id) && (
                   <div className="pt-4 border-t">
                     <p className="text-sm text-muted-foreground mb-2">Operator</p>
                     <div className="flex items-center gap-3">
@@ -379,16 +459,16 @@ export default function Aircraft() {
                         <Building2 className="h-5 w-5 text-primary" />
                       </div>
                       <div>
-                        <p className="font-medium">{operatorById.get(viewAircraft.operator_id)!.name}</p>
-                        {operatorById.get(viewAircraft.operator_id)!.contact_email && (
-                          <p className="text-sm text-muted-foreground">{operatorById.get(viewAircraft.operator_id)!.contact_email}</p>
+                        <p className="font-medium">{operatorById.get(detailAircraft.operator_id)!.name}</p>
+                        {operatorById.get(detailAircraft.operator_id)!.contact_email && (
+                          <p className="text-sm text-muted-foreground">{operatorById.get(detailAircraft.operator_id)!.contact_email}</p>
                         )}
                       </div>
                     </div>
-                    {operatorById.get(viewAircraft.operator_id)!.notes && (
+                    {operatorById.get(detailAircraft.operator_id)!.notes && (
                       <div className="mt-3 rounded-md bg-muted/40 p-3">
                         <p className="text-xs text-muted-foreground mb-1">Notes on this operator</p>
-                        <p className="text-sm">{operatorById.get(viewAircraft.operator_id)!.notes}</p>
+                        <p className="text-sm">{operatorById.get(detailAircraft.operator_id)!.notes}</p>
                       </div>
                     )}
                   </div>
@@ -409,6 +489,12 @@ export default function Aircraft() {
           </DialogContent>
         </Dialog>
 
+        <UpdateAvailabilityDialog
+          aircraft={updateAircraft}
+          operatorName={updateAircraft ? operatorName(updateAircraft.operator_id) : null}
+          open={!!updateAircraft}
+          onOpenChange={(open) => !open && setUpdateAircraftId(null)}
+        />
         <AddEditAircraftDialog aircraft={editAircraft} open={aircraftDialogOpen} onOpenChange={setAircraftDialogOpen} />
         <AddEditOperatorDialog operator={editOperator} open={operatorDialogOpen} onOpenChange={setOperatorDialogOpen} />
       </div>

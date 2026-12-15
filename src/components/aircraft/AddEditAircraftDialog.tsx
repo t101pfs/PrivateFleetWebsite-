@@ -12,8 +12,17 @@ import { Loader2, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useFileDropAndPaste } from '@/hooks/useFileDropAndPaste';
 import { friendlyError } from '@/lib/friendlyError';
+import type { AvailabilityFields } from '@/lib/aircraftAvailability';
+import { invalidateAircraftAvailability } from '@/hooks/useAircraftAvailability';
+import { AvailabilityFormFields } from './AvailabilityFormFields';
+import {
+  availableAgainAtFromForm,
+  emptyAvailabilityForm,
+  validateAvailabilityForm,
+  type AvailabilityFormValue,
+} from './availabilityForm';
 
-export interface AircraftRow {
+export interface AircraftRow extends AvailabilityFields {
   id: string;
   tail_number: string;
   aircraft_type: string;
@@ -26,7 +35,9 @@ export interface AircraftRow {
   cruise_speed_kts: number | null;
   max_range_nm: number | null;
   operator_id: string | null;
+  /** Legacy - derived from availability_status by the database. */
   status: string | null;
+  /** Legacy - derived from availability_status / available_again_at. */
   maintenance_start: string | null;
   maintenance_end: string | null;
   images: string[] | null;
@@ -52,9 +63,6 @@ const emptyForm = {
   cruise_speed_kts: '',
   max_range_nm: '',
   operator_id: '',
-  status: 'available',
-  maintenance_start: '',
-  maintenance_end: '',
   notes: '',
 };
 
@@ -65,7 +73,7 @@ export function AddEditAircraftDialog({ aircraft, open, onOpenChange }: AddEditA
   const [images, setImages] = useState<string[]>([]);
   const [amenities, setAmenities] = useState<string[]>([]);
   const [isUploading, setIsUploading] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  const [availability, setAvailability] = useState<AvailabilityFormValue>(emptyAvailabilityForm);
 
   const { data: operators = [] } = useQuery({
     queryKey: ['operators-list-active'],
@@ -91,13 +99,11 @@ export function AddEditAircraftDialog({ aircraft, open, onOpenChange }: AddEditA
         cruise_speed_kts: aircraft?.cruise_speed_kts?.toString() || '',
         max_range_nm: aircraft?.max_range_nm?.toString() || '',
         operator_id: aircraft?.operator_id || '',
-        status: aircraft?.status || 'available',
-        maintenance_start: aircraft?.maintenance_start || '',
-        maintenance_end: aircraft?.maintenance_end || '',
         notes: aircraft?.notes || '',
       });
       setImages(aircraft?.images || []);
       setAmenities(aircraft?.amenities || []);
+      setAvailability(emptyAvailabilityForm);
     }
   }, [aircraft, open]);
 
@@ -138,8 +144,9 @@ export function AddEditAircraftDialog({ aircraft, open, onOpenChange }: AddEditA
     mutationFn: async () => {
       if (!form.tail_number.trim()) throw new Error('Tail number is required');
       if (!form.aircraft_type.trim()) throw new Error('Aircraft type is required');
-      if (form.status === 'maintenance' && !form.maintenance_end) {
-        throw new Error('Enter when the maintenance period ends');
+      if (!aircraft) {
+        const problem = validateAvailabilityForm(availability);
+        if (problem) throw new Error(problem);
       }
 
       const payload = {
@@ -157,19 +164,36 @@ export function AddEditAircraftDialog({ aircraft, open, onOpenChange }: AddEditA
         cruise_speed_kts: form.cruise_speed_kts ? Number(form.cruise_speed_kts) : null,
         max_range_nm: form.max_range_nm ? Number(form.max_range_nm) : null,
         operator_id: form.operator_id || null,
-        status: form.status,
-        maintenance_start: form.status === 'maintenance' ? (form.maintenance_start || new Date().toISOString().slice(0, 10)) : null,
-        maintenance_end: form.status === 'maintenance' ? form.maintenance_end : null,
         images,
         notes: form.notes.trim() || null,
         amenities: amenities.length > 0 ? amenities : null,
       };
 
+      // Availability is never part of an edit: it changes only through
+      // Update Availability, which checks for concurrent updates and records
+      // history. On create, the database stamps the actor/time and writes the
+      // first history entry in the same insert.
       if (aircraft) {
         const { error } = await supabase.from('aircraft').update(payload).eq('id', aircraft.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from('aircraft').insert([payload]);
+        const initial = availability.status === 'unknown' && !availability.reason.trim() && !availability.notes.trim()
+          ? { availability_status: null }
+          : {
+              availability_status: availability.status,
+              available_again_at: availableAgainAtFromForm(availability),
+              availability_reason: availability.reason.trim() || null,
+              availability_notes: availability.notes.trim() || null,
+            };
+        const { error } = await supabase.from('aircraft').insert([{
+          ...payload,
+          ...initial,
+          responsible_rep_id: availability.responsibleRepId || null,
+          ops_updater_id: availability.opsUpdaterId || null,
+          reminder_frequency: availability.reminderFrequency,
+          reminder_in_app: availability.reminderInApp,
+          reminder_email: availability.reminderEmail,
+        }]);
         if (error) {
           if (error.code === '23505') throw new Error(`An aircraft with tail number "${payload.tail_number}" already exists`);
           throw error;
@@ -177,8 +201,7 @@ export function AddEditAircraftDialog({ aircraft, open, onOpenChange }: AddEditA
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['aircraft-list'] });
-      queryClient.invalidateQueries({ queryKey: ['aircraft-for-assignment'] });
+      invalidateAircraftAvailability(queryClient, aircraft?.id);
       toast.success(aircraft ? 'Aircraft updated' : 'Aircraft added');
       onOpenChange(false);
     },
@@ -249,31 +272,6 @@ export function AddEditAircraftDialog({ aircraft, open, onOpenChange }: AddEditA
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="ac_status">Status</Label>
-            <Select value={form.status} onValueChange={(value) => setForm({ ...form, status: value })}>
-              <SelectTrigger id="ac_status">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="available">Available</SelectItem>
-                <SelectItem value="maintenance">In Maintenance</SelectItem>
-                <SelectItem value="unavailable">Unavailable</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          {form.status === 'maintenance' && (
-            <>
-              <div className="space-y-2">
-                <Label htmlFor="ac_maint_start">Maintenance Start</Label>
-                <Input id="ac_maint_start" type="date" value={form.maintenance_start} onChange={(e) => setForm({ ...form, maintenance_start: e.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="ac_maint_end">Maintenance End *</Label>
-                <Input id="ac_maint_end" type="date" value={form.maintenance_end} onChange={(e) => setForm({ ...form, maintenance_end: e.target.value })} />
-              </div>
-            </>
-          )}
           <div className="col-span-2">
             <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
               <Checkbox
@@ -320,6 +318,17 @@ export function AddEditAircraftDialog({ aircraft, open, onOpenChange }: AddEditA
               <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleImageSelect} />
             </div>
           </div>
+          {!aircraft && (
+            <div className="col-span-2 space-y-3 border-t border-border pt-4">
+              <div>
+                <p className="text-sm font-semibold text-foreground">Availability</p>
+                <p className="text-xs text-muted-foreground">
+                  Optional. Leave as Availability Unknown if nobody has confirmed it yet - it will show in the follow-up queue.
+                </p>
+              </div>
+              <AvailabilityFormFields value={availability} onChange={setAvailability} idPrefix="ac_av" enabled={open} />
+            </div>
+          )}
         </div>
 
         <DialogFooter>
