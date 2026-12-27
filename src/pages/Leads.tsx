@@ -23,6 +23,7 @@ export default function Leads() {
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState('');
   const [filters, setFilters] = useState<LeadFilters>(DEFAULT_LEAD_FILTERS);
+  const [page, setPage] = useState(1);
   const channelNameRef = useRef(`leads-realtime-${Math.random().toString(36).slice(2)}`);
 
   const { data: leads = [], isLoading: leadsLoading } = useQuery({
@@ -151,9 +152,6 @@ export default function Leads() {
 
   const filteredLeads = useMemo(() => {
     return leads.filter((lead) => {
-      if (!filters.includeLost && lead.status === 'lost') return false;
-      if (!filters.includeWon && (lead.status === 'won' || lead.status === 'converted')) return false;
-
       if (searchTerm) {
         const term = searchTerm.toLowerCase();
         const matches =
@@ -177,7 +175,10 @@ export default function Leads() {
         // "Won" badge as a plain won lead (see STAGE_BADGE in
         // LeadsTable.tsx) - the filter has to match both or a converted
         // lead silently vanishes from its own "Won" filter.
-        if (lead.status !== 'won' && lead.status !== 'converted') return false;
+        // Same for a lead that's only badged Won via converted_to_client_id.
+        const isWon = lead.status === 'won' || lead.status === 'converted' ||
+          resolveListStage(lead, completedLeadIds.has(lead.id)) === 'won';
+        if (!isWon) return false;
       } else if (filters.stage !== 'all' && lead.status !== filters.stage) {
         return false;
       }
@@ -201,6 +202,11 @@ export default function Leads() {
       return true;
     });
   }, [leads, searchTerm, filters, completedLeadIds]);
+
+  // A new filter/search is a new list - start it from the first page.
+  useEffect(() => {
+    setPage(1);
+  }, [filters, searchTerm]);
 
   const initials = (user?.name || '?')
     .split(' ')
@@ -248,7 +254,7 @@ export default function Leads() {
           completedLeadIds={completedLeadIds}
           isLoading={leadsLoading}
           onFilterOpen={() => setFilters((f) => ({ ...f, stage: STAGE_FILTER_OPEN }))}
-          onFilterRecentClosed={() => setFilters((f) => ({ ...f, stage: STAGE_FILTER_RECENT_CLOSED, includeLost: true, includeWon: true }))}
+          onFilterRecentClosed={() => setFilters((f) => ({ ...f, stage: STAGE_FILTER_RECENT_CLOSED }))}
         />
 
         <LeadsFilterBar
@@ -260,6 +266,8 @@ export default function Leads() {
 
         <LeadsTable
           leads={filteredLeads}
+          page={page}
+          onPageChange={setPage}
           ownerNameById={ownerNameById}
           onRowClick={(lead) => navigate(`/leads/${lead.id}`)}
           isOps={isOps}

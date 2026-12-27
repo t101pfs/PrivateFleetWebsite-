@@ -1,6 +1,8 @@
+import { useRef } from 'react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { AlertTriangle, ChevronRight, Inbox } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Inbox } from 'lucide-react';
 import {
   getLeadDisplayName,
   getOwnerFirstName,
@@ -13,8 +15,14 @@ import {
   STALE_OPEN_DAYS,
 } from './leadPipeline';
 
+const LEADS_PAGE_SIZE = 80;
+
 interface LeadsTableProps {
   leads: LeadRow[];
+  /** 1-based. Paging happens here, after sorting, so priority order holds
+   * across the whole list rather than within each page. */
+  page: number;
+  onPageChange: (page: number) => void;
   ownerNameById: Map<string, string>;
   onRowClick: (lead: LeadRow) => void;
   /** Operations never sees client identity - reference, route/service
@@ -79,7 +87,8 @@ export const STAGE_BADGE: Record<string, { label: string; className: string }> =
   lost: { label: 'Lost', className: 'bg-destructive/15 text-destructive' },
 };
 
-export function LeadsTable({ leads, ownerNameById, onRowClick, isOps, completedLeadIds, departureDateByLeadId }: LeadsTableProps) {
+export function LeadsTable({ leads, page, onPageChange, ownerNameById, onRowClick, isOps, completedLeadIds, departureDateByLeadId }: LeadsTableProps) {
+  const topRef = useRef<HTMLDivElement>(null);
   const stageFor = (lead: LeadRow) => resolveListStage(lead, completedLeadIds?.has(lead.id));
 
   const sorted = [...leads].sort((a, b) => {
@@ -105,13 +114,25 @@ export function LeadsTable({ leads, ownerNameById, onRowClick, isOps, completedL
     );
   }
 
+  const pageCount = Math.ceil(sorted.length / LEADS_PAGE_SIZE);
+  // Live sync can shrink the list while someone is on the last page.
+  const currentPage = Math.min(page, pageCount);
+  const start = (currentPage - 1) * LEADS_PAGE_SIZE;
+  const visible = sorted.slice(start, start + LEADS_PAGE_SIZE);
+
+  const goToPage = (next: number) => {
+    onPageChange(next);
+    topRef.current?.scrollIntoView({ block: 'start' });
+  };
+
   return (
+    <div ref={topRef} className="space-y-4 scroll-mt-20">
     <div className="rounded-lg border overflow-hidden">
       {/* Phone: a compact list closer to the desktop table's density - a
           generic label-above-value card (see index.css' "mobile-cards")
           read as too tall and sparse for a list this size. */}
       <div className="md:hidden divide-y">
-        {sorted.map((lead) => {
+        {visible.map((lead) => {
           const departureDate = departureDateByLeadId?.get(lead.id);
           const stage = stageFor(lead);
           const stale = isStaleOpen(lead, stage);
@@ -178,7 +199,7 @@ export function LeadsTable({ leads, ownerNameById, onRowClick, isOps, completedL
             </tr>
           </thead>
           <tbody>
-            {sorted.map((lead) => {
+            {visible.map((lead) => {
               const departureDate = departureDateByLeadId?.get(lead.id);
               const stage = stageFor(lead);
               const stale = isStaleOpen(lead, stage);
@@ -238,6 +259,26 @@ export function LeadsTable({ leads, ownerNameById, onRowClick, isOps, completedL
           </tbody>
         </table>
       </div>
+    </div>
+
+    {pageCount > 1 && (
+      <nav aria-label="Flights pages" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+        <span>
+          Showing {start + 1}–{start + visible.length} of {sorted.length}
+        </span>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" disabled={currentPage === 1} onClick={() => goToPage(currentPage - 1)}>
+            <ChevronLeft className="h-4 w-4 mr-1" />
+            Previous
+          </Button>
+          <span className="whitespace-nowrap">Page {currentPage} of {pageCount}</span>
+          <Button variant="outline" size="sm" disabled={currentPage === pageCount} onClick={() => goToPage(currentPage + 1)}>
+            Next
+            <ChevronRight className="h-4 w-4 ml-1" />
+          </Button>
+        </div>
+      </nav>
+    )}
     </div>
   );
 }

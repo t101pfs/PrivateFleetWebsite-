@@ -4,7 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { SlidersHorizontal } from 'lucide-react';
-import { CLOSED_STAGES, PRIORITIES, OwnerProfile, STAGE_FILTER_COMPLETED, STAGE_FILTER_OPEN } from './leadPipeline';
+import { CLOSED_STAGES, PRIORITIES, OwnerProfile, STAGE_FILTER_COMPLETED, STAGE_FILTER_OPEN, STAGE_FILTER_RECENT_CLOSED } from './leadPipeline';
 
 export interface LeadFilters {
   service: string;
@@ -12,22 +12,17 @@ export interface LeadFilters {
   owner: string;
   date: string;
   priority: string;
-  /** Lost flights are hidden by default (mixing them in with live work made
-   * the list confusing) - this brings them back into view on demand. */
-  includeLost: boolean;
-  /** Same reasoning as includeLost - won/converted flights are closed work,
-   * hidden by default so the table stays focused on what's still open. */
-  includeWon: boolean;
 }
 
+// Closed work (Won/Completed/Lost) is hidden by default so the table stays
+// focused on what's live - expressed as the actual Stage selection, so the
+// dropdown always says what the list is showing.
 export const DEFAULT_LEAD_FILTERS: LeadFilters = {
   service: 'all',
-  stage: 'all',
+  stage: STAGE_FILTER_OPEN,
   owner: 'all',
   date: 'all',
   priority: 'all',
-  includeLost: false,
-  includeWon: false,
 };
 
 interface LeadsFilterBarProps {
@@ -50,7 +45,7 @@ export function LeadsFilterBar({ filters, onChange, serviceOptions, owners }: Le
 
   const activeCount = [
     filters.service !== 'all',
-    filters.stage !== 'all',
+    filters.stage !== DEFAULT_LEAD_FILTERS.stage,
     filters.owner !== 'all',
     filters.date !== 'all',
     filters.priority !== 'all',
@@ -100,18 +95,7 @@ export function LeadsFilterBar({ filters, onChange, serviceOptions, owners }: Le
 
           <div className="space-y-1">
             <Label className="text-xs text-muted-foreground">Stage</Label>
-            <Select
-              value={filters.stage}
-              onValueChange={(v) => onChange({
-                ...filters,
-                stage: v,
-                includeLost: v === 'lost' ? true : filters.includeLost,
-                // A Completed flight's lead is almost always also marked
-                // Won - without this, picking Completed would show nothing
-                // (the generic "hide Won by default" filter runs first).
-                includeWon: (v === 'won' || v === STAGE_FILTER_COMPLETED) ? true : filters.includeWon,
-              })}
-            >
+            <Select value={filters.stage} onValueChange={(v) => set('stage', v)}>
               <SelectTrigger><SelectValue placeholder="All Stages" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Stages</SelectItem>
@@ -120,6 +104,11 @@ export function LeadsFilterBar({ filters, onChange, serviceOptions, owners }: Le
                 {CLOSED_STAGES.map((s) => (
                   <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
                 ))}
+                {/* Only reachable from the Conversion Rate card - listed while
+                    active so the dropdown isn't blank. */}
+                {filters.stage === STAGE_FILTER_RECENT_CLOSED && (
+                  <SelectItem value={STAGE_FILTER_RECENT_CLOSED}>Closed (last 30 days)</SelectItem>
+                )}
               </SelectContent>
             </Select>
           </div>

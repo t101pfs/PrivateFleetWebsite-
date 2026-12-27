@@ -7,13 +7,12 @@ import { useFlightOptions, type FlightOption } from '@/hooks/useFlightOptions';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { ArrowLeft, Download, FileText } from 'lucide-react';
 import { toast } from 'sonner';
 import { friendlyError } from '@/lib/friendlyError';
-import { HONORIFIC_TITLES, LeadRow } from '@/components/leads/leadPipeline';
+import { LeadRow } from '@/components/leads/leadPipeline';
 import { SourcingOptionCard } from '@/components/flights/SourcingOptionCard';
 import { SetOptionPricingDialog } from '@/components/flights/SetOptionPricingDialog';
 import { usePrepareQuotation } from '@/hooks/usePrepareQuotation';
@@ -92,19 +91,13 @@ export function SalesOptionReviewView({ flightId, embedded = false }: SalesOptio
     queryClient.invalidateQueries({ queryKey: ['flight-sourcing-detail', flightId] });
   };
 
-  // Starts blank (no explicit override yet) - defaults to whatever title
-  // is already on file for this client (lead.title, required at lead
-  // creation) so the quotation gets the right honorific without Sales
-  // having to re-pick it every time. Only falls back to "Dear Sir," if
-  // the lead genuinely has no title on file either.
-  const [quotationHonorific, setQuotationHonorific] = useState('');
-  const effectiveHonorific = quotationHonorific || lead?.title || '';
-
   const { generate: generateQuotation, isGenerating: isGeneratingQuotation } = usePrepareQuotation({
     flightId,
     options: selectedOptions,
     onIssued: invalidateFlight,
-    honorific: effectiveHonorific,
+    // Whatever title is on file for this client; without one the greeting
+    // is just their name.
+    honorific: lead?.title || undefined,
   });
 
   const handleSelect = async (optionId: string) => {
@@ -472,26 +465,9 @@ export function SalesOptionReviewView({ flightId, embedded = false }: SalesOptio
                 >
                   {flight.quotation_approval_status === 'pending' ? 'Approval Pending' : isRealAdmin ? 'Approve' : 'Send for Approval'}
                 </Button>
-                {canPrepareQuotation && (
-                  <div className="space-y-1">
-                    <p className="text-[10px] text-muted-foreground leading-none">Honorific for "Dear ___,"</p>
-                    <Select value={effectiveHonorific || 'none'} onValueChange={(v) => setQuotationHonorific(v === 'none' ? '' : v)}>
-                      <SelectTrigger className="w-28" aria-label="Client honorific for the quotation greeting">
-                        <SelectValue placeholder="Mr./Mrs." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">—</SelectItem>
-                        {HONORIFIC_TITLES.map((t) => (
-                          <SelectItem key={t} value={t}>{t}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
                 <Button
                   onClick={() => generateQuotation()}
-                  disabled={!canPrepareQuotation || !effectiveHonorific || isGeneratingQuotation}
-                  title={canPrepareQuotation && !effectiveHonorific ? 'Pick a honorific for the quotation greeting first' : undefined}
+                  disabled={!canPrepareQuotation || isGeneratingQuotation}
                 >
                   <FileText className="h-4 w-4 mr-2" />
                   {isGeneratingQuotation ? 'Preparing…' : 'Prepare Quotation'}

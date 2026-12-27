@@ -180,9 +180,8 @@ export const SERVICE_TYPES = [
 export const PRIORITIES = ['low', 'medium', 'high'] as const;
 export type LeadPriority = (typeof PRIORITIES)[number];
 
-// Same list the lead's own (required) Title field is picked from at
-// creation - shared so a quotation's honorific picker can offer the same
-// choices and default to whatever's already on file for this client.
+// Choices for the lead's own (required) Title field - also what a
+// quotation's "Dear ___," greeting uses.
 export const HONORIFIC_TITLES = ['Mr.', 'Mrs.', 'Ms.', 'HRH', 'HH', 'HE', 'Dr.'] as const;
 
 export function formatSAR(value: number | null | undefined): string {
