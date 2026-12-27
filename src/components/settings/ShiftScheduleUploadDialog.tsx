@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, Upload, AlertTriangle, FileUp } from 'lucide-react';
+import { Loader2, Upload, AlertTriangle, FileUp, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { friendlyError } from '@/lib/friendlyError';
 import { format } from 'date-fns';
@@ -89,6 +89,26 @@ interface ReviewRow {
   rawName: string | null;
 }
 
+const slotKey = (r: ReviewRow) => `${r.date}|${r.shiftType}|${r.opsId}`;
+const pairKey = (r: ReviewRow) => (r.shiftType === 'day' ? [r.pair1Id, r.pair2Id].sort().join(',') : '');
+
+// One entry per Operations person per period per date, same rule as the
+// Add/Edit Shift form. Rows sharing a slot but naming different pairs need a
+// human to say which one is right; exact repeats don't, they get collapsed on
+// save.
+function findDuplicateKeys(rows: ReviewRow[]): Set<string> {
+  const bySlot = new Map<string, ReviewRow[]>();
+  for (const r of rows) {
+    if (!r.opsId) continue;
+    bySlot.set(slotKey(r), [...(bySlot.get(slotKey(r)) || []), r]);
+  }
+  const keys = new Set<string>();
+  for (const slotRows of bySlot.values()) {
+    if (new Set(slotRows.map(pairKey)).size > 1) slotRows.forEach((r) => keys.add(r.key));
+  }
+  return keys;
+}
+
 export function ShiftScheduleUploadDialog({ open, onOpenChange, opsUsers, pairPool }: Props) {
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
@@ -134,6 +154,8 @@ export function ShiftScheduleUploadDialog({ open, onOpenChange, opsUsers, pairPo
 
   const unresolvedCount = rows.filter((r) => !r.opsId || (r.shiftType === 'day' && (!r.pair1Id || !r.pair2Id))).length;
 
+  const duplicateKeys = useMemo(() => findDuplicateKeys(rows), [rows]);
+
   const dateRange = useMemo(() => {
     if (rows.length === 0) return null;
     const dates = rows.map((r) => r.date).sort();
@@ -145,19 +167,16 @@ export function ShiftScheduleUploadDialog({ open, onOpenChange, opsUsers, pairPo
       if (!dateRange) throw new Error('Nothing to save');
       if (unresolvedCount > 0) throw new Error('Fix the unmatched people highlighted below first');
 
-      // The same Ops person covering two different Day-shift pairings on
-      // the same date is a real, valid schedule (e.g. Qusai paired with
-      // Odai & Noora AND separately with Mariah & Walid) - the DB's unique
-      // index already allows that. An exact repeat (same person, same
-      // pairing, same day/date) carries no extra information - the PDF
-      // sometimes lists it twice (e.g. a merged cell spanning two columns) -
-      // so it's silently collapsed to one row rather than failing the whole
-      // upload over something harmless.
+      if (duplicateKeys.size > 0) throw new Error('Fix the duplicate shifts highlighted below first');
+
+      // An exact repeat (same person, same pairing, same day/date) carries no
+      // extra information - the PDF sometimes lists it twice (e.g. a merged
+      // cell spanning two columns) - so it's silently collapsed to one row
+      // rather than failing the whole upload over something harmless.
       const seen = new Map<string, ReviewRow>();
       for (const r of rows) {
         if (!r.opsId) continue;
-        const pairKey = r.shiftType === 'day' ? [r.pair1Id, r.pair2Id].sort().join(',') : '';
-        const key = `${r.date}|${r.shiftType}|${r.opsId}|${pairKey}`;
+        const key = `${slotKey(r)}|${pairKey(r)}`;
         if (!seen.has(key)) seen.set(key, r);
       }
       const dedupedRows = Array.from(seen.values());
@@ -272,19 +291,26 @@ export function ShiftScheduleUploadDialog({ open, onOpenChange, opsUsers, pairPo
               </p>
             )}
 
+            {duplicateKeys.size > 0 && (
+              <p className="text-sm text-destructive font-medium">
+                {duplicateKeys.size} rows give the same Operations person the same period twice on one date. Change the person or remove the extra row before this can save.
+              </p>
+            )}
+
             <div className="space-y-3 max-h-[45vh] overflow-y-auto pr-1">
               {groupedByDate.map(([date, dayRows]) => (
                 <div key={date} className="rounded-md border p-3 space-y-2">
                   <p className="text-xs font-semibold text-muted-foreground">{format(new Date(date + 'T00:00:00'), 'EEEE, MMM d, yyyy')}</p>
                   {dayRows.map((r) => {
                     const needsOps = !r.opsId;
+                    const isDuplicate = duplicateKeys.has(r.key);
                     const needsPair = r.shiftType === 'day' && (!r.pair1Id || !r.pair2Id);
                     return (
                       <div key={r.key} className="flex flex-wrap items-center gap-2 text-sm">
                         <span className="h-3 w-3 rounded-full inline-block border shrink-0" style={{ backgroundColor: r.colorHex }} title={r.colorHex} />
                         <span className="w-14 shrink-0 text-muted-foreground">{r.shiftType === 'day' ? 'Day' : 'Night'}</span>
                         <Select value={r.opsId || ''} onValueChange={(v) => setRows((prev) => prev.map((x) => (x.key === r.key ? { ...x, opsId: v } : x)))}>
-                          <SelectTrigger className={`h-8 w-44 ${needsOps ? 'border-destructive' : ''}`}>
+                          <SelectTrigger className={`h-8 w-44 ${needsOps || isDuplicate ? 'border-destructive' : ''}`}>
                             <SelectValue placeholder={r.rawName ? `"${r.rawName}" - pick who` : 'Pick who'} />
                           </SelectTrigger>
                           <SelectContent>
@@ -318,6 +344,20 @@ export function ShiftScheduleUploadDialog({ open, onOpenChange, opsUsers, pairPo
                             {personLabel(r.opsId)}{r.shiftType === 'day' ? ` · ${personLabel(r.pair1Id)} & ${personLabel(r.pair2Id)}` : ''}
                           </span>
                         )}
+                        {isDuplicate && (
+                          <>
+                            <Badge variant="destructive">Duplicate</Badge>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-destructive"
+                              aria-label="Remove duplicate row"
+                              onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}
+                            >
+                              <X className="h-4 w-4" />
+                            </Button>
+                          </>
+                        )}
                       </div>
                     );
                   })}
@@ -336,7 +376,7 @@ export function ShiftScheduleUploadDialog({ open, onOpenChange, opsUsers, pairPo
         <DialogFooter>
           <Button variant="outline" onClick={() => { reset(); onOpenChange(false); }}>Cancel</Button>
           {parsed && (
-            <Button onClick={() => commit.mutate()} disabled={commit.isPending || unresolvedCount > 0 || rows.length === 0}>
+            <Button onClick={() => commit.mutate()} disabled={commit.isPending || unresolvedCount > 0 || duplicateKeys.size > 0 || rows.length === 0}>
               {commit.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Upload className="h-4 w-4 mr-2" />}
               Save {rows.length} Shifts
             </Button>

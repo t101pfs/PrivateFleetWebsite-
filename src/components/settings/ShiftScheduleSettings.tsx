@@ -160,6 +160,32 @@ export function ShiftScheduleSettings({ readOnly = false }: ShiftScheduleSetting
         if (form.paired_user_id_1 === form.paired_user_id_2) throw new Error('The two paired people must be different');
       }
 
+      // One entry per Operations person per period per date, whoever they're
+      // paired with. Asks the DB rather than the loaded list, which only goes
+      // back to the start of this month. Schedules saved before this rule can
+      // hold two pairings for one person, so an edit that leaves date/period/
+      // person alone is let through - otherwise those couldn't be edited at all.
+      const slotChanged = !editing
+        || editing.shift_date !== form.shift_date
+        || editing.shift_type !== form.shift_type
+        || editing.ops_id !== form.ops_id;
+      if (slotChanged) {
+        let duplicateQuery = supabase
+          .from('shift_schedules')
+          .select('id')
+          .eq('shift_date', form.shift_date)
+          .eq('shift_type', form.shift_type)
+          .eq('ops_id', form.ops_id);
+        if (editing) duplicateQuery = duplicateQuery.neq('id', editing.id);
+        const { data: duplicates, error: duplicateError } = await duplicateQuery.limit(1);
+        if (duplicateError) throw duplicateError;
+        if (duplicates.length > 0) {
+          const period = form.shift_type === 'day' ? 'Day' : 'Night';
+          const date = format(new Date(form.shift_date + 'T00:00:00'), 'MMM d, yyyy');
+          throw new Error(`${personLabel(form.ops_id)} already has a ${period} shift on ${date}. Edit that shift instead.`);
+        }
+      }
+
       const payload = {
         shift_date: form.shift_date,
         shift_type: form.shift_type,
