@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
@@ -12,6 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Plane, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatPassengers } from '@/lib/passengers';
+import { paginate } from '@/lib/pagination';
+import { FlightsPagination } from '@/components/flights/FlightsPagination';
 
 interface FlightListRow {
   id: string;
@@ -65,6 +67,8 @@ export default function OpsFlights() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [onlyMine, setOnlyMine] = useState(false);
+  const [page, setPage] = useState(1);
+  const tableRef = useRef<HTMLDivElement>(null);
 
   const canView = user?.role === 'operations' || user?.role === 'senior_operations' || user?.role === 'admin' || user?.role === 'super_admin';
   // Senior Operations already sees every flight (same RLS breadth as
@@ -80,8 +84,7 @@ export default function OpsFlights() {
         .select(
           'id, route_from, route_to, departure_date, departure_time, passengers, passengers_range, cargo_weight_kg, is_urgent, status_ops, status_sales, assigned_ops_id, assigned_ops_name, created_at, leads(reference_number, service_type)'
         )
-        .order('created_at', { ascending: false })
-        .limit(300);
+        .order('created_at', { ascending: false });
       if (error) throw error;
       return data as unknown as FlightListRow[];
     },
@@ -116,6 +119,17 @@ export default function OpsFlights() {
       );
     });
   }, [rows, search, statusFilter, onlyMine, supabaseUser?.id]);
+
+  // A new filter/search is a new list - start it from the first page.
+  useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter, onlyMine]);
+
+  const paging = paginate(filtered, page);
+  const goToPage = (next: number) => {
+    setPage(next);
+    tableRef.current?.scrollIntoView({ block: 'start' });
+  };
 
   if (authLoading) return null;
   if (!canView) return <Navigate to="/dashboard" replace />;
@@ -161,7 +175,7 @@ export default function OpsFlights() {
           </span>
         </div>
 
-        <div className="rounded-lg border overflow-hidden">
+        <div ref={tableRef} className="rounded-lg border overflow-hidden scroll-mt-20">
           <div className="overflow-x-auto">
             <table className="mobile-cards w-full text-sm">
               <thead>
@@ -187,7 +201,7 @@ export default function OpsFlights() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((row) => {
+                  paging.visible.map((row) => {
                     const status = STATUS_STYLES[row.status_ops] || { label: row.status_ops, className: 'bg-muted text-muted-foreground' };
                     return (
                       <tr
@@ -225,6 +239,8 @@ export default function OpsFlights() {
             </table>
           </div>
         </div>
+
+        <FlightsPagination paging={paging} onPageChange={goToPage} />
       </div>
     </DashboardLayout>
   );

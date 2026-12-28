@@ -1,8 +1,9 @@
 import { useRef } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { FlightsPagination } from '@/components/flights/FlightsPagination';
 import { cn } from '@/lib/utils';
-import { AlertTriangle, ChevronLeft, ChevronRight, Inbox } from 'lucide-react';
+import { paginate } from '@/lib/pagination';
+import { AlertTriangle, ChevronRight, Inbox } from 'lucide-react';
 import {
   getLeadDisplayName,
   getOwnerFirstName,
@@ -14,8 +15,6 @@ import {
   SERVICE_FIELD_CONFIG,
   STALE_OPEN_DAYS,
 } from './leadPipeline';
-
-const LEADS_PAGE_SIZE = 80;
 
 interface LeadsTableProps {
   leads: LeadRow[];
@@ -114,11 +113,7 @@ export function LeadsTable({ leads, page, onPageChange, ownerNameById, onRowClic
     );
   }
 
-  const pageCount = Math.ceil(sorted.length / LEADS_PAGE_SIZE);
-  // Live sync can shrink the list while someone is on the last page.
-  const currentPage = Math.min(page, pageCount);
-  const start = (currentPage - 1) * LEADS_PAGE_SIZE;
-  const visible = sorted.slice(start, start + LEADS_PAGE_SIZE);
+  const paging = paginate(sorted, page);
 
   const goToPage = (next: number) => {
     onPageChange(next);
@@ -132,7 +127,7 @@ export function LeadsTable({ leads, page, onPageChange, ownerNameById, onRowClic
           generic label-above-value card (see index.css' "mobile-cards")
           read as too tall and sparse for a list this size. */}
       <div className="md:hidden divide-y">
-        {visible.map((lead) => {
+        {paging.visible.map((lead) => {
           const departureDate = departureDateByLeadId?.get(lead.id);
           const stage = stageFor(lead);
           const stale = isStaleOpen(lead, stage);
@@ -199,7 +194,7 @@ export function LeadsTable({ leads, page, onPageChange, ownerNameById, onRowClic
             </tr>
           </thead>
           <tbody>
-            {visible.map((lead) => {
+            {paging.visible.map((lead) => {
               const departureDate = departureDateByLeadId?.get(lead.id);
               const stage = stageFor(lead);
               const stale = isStaleOpen(lead, stage);
@@ -261,24 +256,7 @@ export function LeadsTable({ leads, page, onPageChange, ownerNameById, onRowClic
       </div>
     </div>
 
-    {pageCount > 1 && (
-      <nav aria-label="Flights pages" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
-        <span>
-          Showing {start + 1}–{start + visible.length} of {sorted.length}
-        </span>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" disabled={currentPage === 1} onClick={() => goToPage(currentPage - 1)}>
-            <ChevronLeft className="h-4 w-4 mr-1" />
-            Previous
-          </Button>
-          <span className="whitespace-nowrap">Page {currentPage} of {pageCount}</span>
-          <Button variant="outline" size="sm" disabled={currentPage === pageCount} onClick={() => goToPage(currentPage + 1)}>
-            Next
-            <ChevronRight className="h-4 w-4 ml-1" />
-          </Button>
-        </div>
-      </nav>
-    )}
+    <FlightsPagination paging={paging} onPageChange={goToPage} />
     </div>
   );
 }
