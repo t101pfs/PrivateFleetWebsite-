@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { getFlightOpsTargetIds } from '@/lib/opsRouting';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFlightOptions, type FlightOption } from '@/hooks/useFlightOptions';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
@@ -122,13 +123,7 @@ export function SalesOptionReviewView({ flightId, embedded = false }: SalesOptio
         .eq('id', flightId);
       if (error) throw error;
 
-      let targetIds: string[] = [];
-      if (flight?.assigned_ops_id) {
-        targetIds = [flight.assigned_ops_id];
-      } else {
-        const { data: ops } = await supabase.rpc('get_operations_user_ids');
-        targetIds = (ops || []).map((o: { user_id: string }) => o.user_id);
-      }
+      const targetIds = await getFlightOpsTargetIds(flightId);
       if (targetIds.length > 0) {
         await supabase.from('notifications').insert(
           targetIds.map((uid) => ({

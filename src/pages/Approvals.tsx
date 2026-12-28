@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDistanceToNow } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
+import { getOpsTargetIds } from '@/lib/opsRouting';
 import { useAuth } from '@/contexts/AuthContext';
 import { SignedContractUpload } from '@/components/flights/SignedContractUpload';
 import { QuotationApprovalReviewDialog } from '@/components/flights/QuotationApprovalReviewDialog';
@@ -856,12 +857,7 @@ export default function Approvals() {
       // flight request already uses) routes it to their own paired Ops
       // contact instead, falling back to everyone on shift only if the
       // reopener isn't paired with anyone right now.
-      const { data: onShiftOps } = await supabase.rpc('get_paired_ops_ids', { _submitter_id: supabaseUser?.id });
-      let opsTargets = (onShiftOps || []).map((o: { user_id: string }) => o.user_id);
-      if (opsTargets.length === 0) {
-        const { data: opsUsers } = await supabase.rpc('get_operations_user_ids');
-        opsTargets = (opsUsers || []).map((o: { user_id: string }) => o.user_id);
-      }
+      const opsTargets = await getOpsTargetIds(supabaseUser?.id);
       if (opsTargets.length > 0) {
         await supabase.from('notifications').insert(
           opsTargets.map((uid: string) => ({

@@ -18,6 +18,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { PDFPageProxy, PageViewport } from 'pdfjs-dist';
+import { parseWeekHeader } from '@/lib/shiftWeekHeader';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -257,21 +258,36 @@ export async function parseShiftSchedulePdf(file: File): Promise<ParseResult> {
 
     // --- Weekly tables ---
     const weekHeaders = lines
-      .map((line) => ({ line, m: line.text.match(/^(\d{1,2})\s*-\s*(\d{1,2})\s+([A-Za-z]+)/) }))
-      .filter((x): x is { line: Line; m: RegExpMatchArray } => !!x.m)
+      .map((line) => ({
+        line,
+        dates: year !== null && monthIndex !== null ? parseWeekHeader(line.text, year, monthIndex) : null,
+      }))
+      .filter((x): x is { line: Line; dates: string[] } => !!x.dates)
       .sort((a, b) => a.line.y - b.line.y);
 
+    // Every table has one Night row, so more of those than headings means a
+    // week's dates weren't understood - say so rather than drop it quietly.
+    const tableCount = items.filter((it) => /^night$/i.test(it.text)).length;
+    if (tableCount > weekHeaders.length) {
+      warnings.push(`Page ${pageNum}: found ${tableCount} weekly tables but could only read the dates of ${weekHeaders.length} - some weeks are missing below.`);
+    }
+
     for (let w = 0; w < weekHeaders.length; w++) {
-      const { line: header, m } = weekHeaders[w];
-      const weekStartDay = parseInt(m[1], 10);
-      const weekEndDay = parseInt(m[2], 10);
+      const { line: header, dates } = weekHeaders[w];
       const blockTop = header.y;
       const blockBottom = w + 1 < weekHeaders.length ? weekHeaders[w + 1].line.y : Infinity;
 
-      const dayLabels = items.filter(
-        (it) => it.y > blockTop && it.y < blockBottom && /^day\s*\/\s*(.+?)\s*&\s*(.+)$/i.test(it.text)
-      );
-      const nightLabel = items.find((it) => it.y > blockTop && it.y < blockBottom && /^night$/i.test(it.text));
+      // The Night row closes a table. Only take Day rows above it, so a
+      // following table whose heading wasn't recognised can't have its rows
+      // read as extra shifts for this week.
+      const nightLabel = items
+        .filter((it) => it.y > blockTop && it.y < blockBottom && /^night$/i.test(it.text))
+        .sort((a, b) => a.y - b.y)[0];
+      const dayLabels = items
+        .filter(
+          (it) => it.y > blockTop && it.y < (nightLabel?.y ?? blockBottom) && /^day\s*\/\s*(.+?)\s*&\s*(.+)$/i.test(it.text)
+        )
+        .sort((a, b) => a.y - b.y);
 
       if (dayLabels.length < 2 || !nightLabel) {
         warnings.push(`Week "${header.text}": expected 2 "Day/ X & Y" rows + 1 "Night" row, found ${dayLabels.length} day row(s)${nightLabel ? '' : ' and no Night row'} - skipped.`);
@@ -289,8 +305,7 @@ export async function parseShiftSchedulePdf(file: File): Promise<ParseResult> {
           .filter((it) => Math.abs(it.y - label.y) < label.height * 0.9 && /^\d{1,2}$/.test(it.text) && it.x > label.x)
           .sort((a, b) => a.x - b.x);
         const values = digitsOnRow.map((d) => parseInt(d.text, 10));
-        const expected = [];
-        for (let d = weekStartDay; d <= weekEndDay; d++) expected.push(d);
+        const expected = dates.map((d) => parseInt(d.slice(8), 10));
         if (digitsOnRow.length === expected.length && values.every((v, i) => v === expected[i])) {
           columnXs = digitsOnRow.map((d) => d.x + d.width / 2);
           referenceRowY = label.y;
@@ -307,8 +322,7 @@ export async function parseShiftSchedulePdf(file: File): Promise<ParseResult> {
 
       const sampleRow = (rowY: number, shiftType: ShiftRowKind, pairedRawNames: [string, string] | null, hasDigitOverlay = false) => {
         columnXs!.forEach((x, i) => {
-          const day = weekStartDay + i;
-          if (!monthIndex || !year) return;
+          const date = dates[i];
           // The reference row has a date digit drawn on top of its fill
           // color, right at the row's own vertical center - sampling there
           // risks the digit's anti-aliased edges blending into the average,
@@ -321,7 +335,7 @@ export async function parseShiftSchedulePdf(file: File): Promise<ParseResult> {
           const spreadY = hasDigitOverlay ? rowGap * 0.35 : rowGap * 0.7;
           const color = sampleColorAt(ctx, x, sampleY, colGap * 0.7, spreadY);
           if (!color) {
-            warnings.push(`${shiftType === 'day' ? 'Day' : 'Night'} row, ${header.text.trim()}, day ${day}: couldn't sample a color.`);
+            warnings.push(`${shiftType === 'day' ? 'Day' : 'Night'} row, ${header.text.trim()}, ${date}: couldn't sample a color.`);
             return;
           }
           let bestName: string | null = null;
@@ -330,7 +344,6 @@ export async function parseShiftSchedulePdf(file: File): Promise<ParseResult> {
             const dist = colorDistance(color, entry.colorHex);
             if (dist < bestDist) { bestDist = dist; bestName = entry.rawName; }
           }
-          const date = `${year}-${String(monthIndex! + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
           cells.push({
             date,
             shiftType,

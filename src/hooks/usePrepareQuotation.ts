@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { getFlightOpsTargetIds } from '@/lib/opsRouting';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { friendlyError } from '@/lib/friendlyError';
@@ -267,14 +268,7 @@ export function usePrepareQuotation({ flightId, options, onIssued, honorific }: 
         ? `${confirmMinutes / 60} hours`
         : `${confirmMinutes} minutes`;
 
-      const { data: issued } = await supabase.from('flight_requests').select('assigned_ops_id').eq('id', flightId).maybeSingle();
-      let opsTargets: string[] = [];
-      if (issued?.assigned_ops_id) {
-        opsTargets = [issued.assigned_ops_id];
-      } else {
-        const { data: ops } = await supabase.rpc('get_operations_user_ids');
-        opsTargets = (ops || []).map((o: { user_id: string }) => o.user_id);
-      }
+      const opsTargets = await getFlightOpsTargetIds(flightId);
       if (opsTargets.length > 0) {
         await supabase.from('notifications').insert(
           opsTargets.map((uid) => ({

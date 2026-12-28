@@ -7,6 +7,7 @@ import type { Json } from '@/integrations/supabase/types';
 import { addLeadTeamMember } from '@/components/leads/leadTeamChat';
 import { logLeadActivity } from '@/components/leads/LeadActivityFeed';
 import { notifyFlightSales } from '@/lib/notifyFlightSales';
+import { getOpsTargetIds } from '@/lib/opsRouting';
 import { formatPassengers } from '@/lib/passengers';
 
 export interface FlightLeg {
@@ -182,12 +183,7 @@ export function useFlightRequests() {
       // submitter isn't paired with anyone right now (e.g. night shift,
       // which has no pairing set), and further to all of Operations only if
       // the schedule has a gap (nobody on shift at this moment).
-      const { data: onShiftOps } = await supabase.rpc('get_paired_ops_ids', { _submitter_id: supabaseUser.id });
-      let opsTargetIds = (onShiftOps || []).map((u) => u.user_id);
-      if (opsTargetIds.length === 0) {
-        const { data: opsUsers } = await supabase.rpc('get_operations_user_ids');
-        opsTargetIds = (opsUsers || []).map((u) => u.user_id);
-      }
+      const opsTargetIds = await getOpsTargetIds(supabaseUser.id);
 
       if (opsTargetIds.length > 0) {
         const flightRef = data.id.slice(0, 8).toUpperCase();
@@ -242,20 +238,12 @@ export function useFlightRequests() {
 
       // Same paired-ops-first routing as creating a new request, with the
       // same two-level fallback (all on-shift, then all of Operations).
-      let opsUsers: { user_id: string }[] | null = null;
-      if (supabaseUser) {
-        const { data: paired } = await supabase.rpc('get_paired_ops_ids', { _submitter_id: supabaseUser.id });
-        opsUsers = paired;
-      }
-      if (!opsUsers || opsUsers.length === 0) {
-        const { data } = await supabase.rpc('get_operations_user_ids');
-        opsUsers = data;
-      }
+      const opsTargetIds = await getOpsTargetIds(supabaseUser?.id);
 
-      if (opsUsers && opsUsers.length > 0) {
+      if (opsTargetIds.length > 0) {
         const flightRef = flightId.slice(0, 8).toUpperCase();
-        const notifications = opsUsers.map(u => ({
-          user_id: u.user_id,
+        const notifications = opsTargetIds.map((userId) => ({
+          user_id: userId,
           type: 'flight_posted' as const,
           title: 'New Flight Request',
           message: `New flight #${flightRef} posted: ${data.route_from} → ${data.route_to}`,

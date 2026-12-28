@@ -81,20 +81,25 @@ export function ShiftScheduleSettings({ readOnly = false }: ShiftScheduleSetting
     return () => clearInterval(interval);
   }, []);
 
-  // Only the current month onward - past months piled up here indefinitely
-  // and were never useful once they'd gone by, just scroll-past clutter.
-  const firstOfMonth = now.date.slice(0, 7) + '-01';
-
   const { data: shifts = [], isLoading } = useQuery({
-    queryKey: ['shift-schedules', firstOfMonth],
+    queryKey: ['shift-schedules'],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('shift_schedules')
-        .select('*')
-        .gte('shift_date', firstOfMonth)
-        .order('shift_date', { ascending: false });
-      if (error) throw error;
-      return data as ShiftRow[];
+      // Every period ever saved, past months included - the list is paged and
+      // opens on today, so they don't get in the way. Read in batches because
+      // Supabase returns at most 1,000 rows per request (under a year of shifts).
+      const batch = 1000;
+      const all: ShiftRow[] = [];
+      for (;;) {
+        const { data, error } = await supabase
+          .from('shift_schedules')
+          .select('*')
+          .order('shift_date', { ascending: false })
+          .order('id')
+          .range(all.length, all.length + batch - 1);
+        if (error) throw error;
+        all.push(...(data as ShiftRow[]));
+        if (data.length < batch) return all;
+      }
     },
   });
 
@@ -167,8 +172,8 @@ export function ShiftScheduleSettings({ readOnly = false }: ShiftScheduleSetting
       }
 
       // One entry per Operations person per period per date, whoever they're
-      // paired with. Asks the DB rather than the loaded list, which only goes
-      // back to the start of this month. Schedules saved before this rule can
+      // paired with. Asks the DB rather than the loaded list, which may be
+      // out of date. Schedules saved before this rule can
       // hold two pairings for one person, so an edit that leaves date/period/
       // person alone is let through - otherwise those couldn't be edited at all.
       const slotChanged = !editing

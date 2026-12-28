@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { getFlightOpsTargetIds } from '@/lib/opsRouting';
 import { useAuth } from '@/contexts/AuthContext';
 import { logLeadActivity } from '@/components/leads/LeadActivityFeed';
 import { Button } from '@/components/ui/button';
@@ -383,13 +384,7 @@ export function PostQuotationWorkflow({ flight, viewerRole, onUpdate, quotedOpti
           .eq('id', flight.quotation_id);
       }
 
-      let opsTargets: string[] = [];
-      if (flight.assigned_ops_id) {
-        opsTargets = [flight.assigned_ops_id];
-      } else {
-        const { data: ops } = await supabase.rpc('get_operations_user_ids');
-        opsTargets = (ops || []).map((o: { user_id: string }) => o.user_id);
-      }
+      const opsTargets = await getFlightOpsTargetIds(flight.id);
       if (opsTargets.length > 0) {
         await supabase.from('notifications').insert(
           opsTargets.map((uid) => ({

@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { getFlightOpsTargetIds } from '@/lib/opsRouting';
 import { useAuth } from '@/contexts/AuthContext';
 import { logLeadActivity } from '@/components/leads/LeadActivityFeed';
 import { toast } from 'sonner';
@@ -50,13 +51,7 @@ export function useSignOperatorContract() {
         throw error;
       }
 
-      let opsTargets: string[] = [];
-      if (assignedOpsId) {
-        opsTargets = [assignedOpsId];
-      } else {
-        const { data: ops } = await supabase.rpc('get_operations_user_ids');
-        opsTargets = (ops || []).map((o: { user_id: string }) => o.user_id);
-      }
+      const opsTargets = assignedOpsId ? [assignedOpsId] : await getFlightOpsTargetIds(flightId);
       if (opsTargets.length > 0) {
         await supabase.from('notifications').insert(
           opsTargets.map((uid) => ({
@@ -130,10 +125,7 @@ export function useSignOperatorContract() {
       // Confirmation is the start of a new checklist (passengers, catering,
       // Flight Briefing) - tell whoever needs to do that work, not just
       // admins getting an FYI.
-      const opsRecipients = flight?.assigned_ops_id
-        ? [flight.assigned_ops_id]
-        : ((await supabase.rpc('get_operations_user_ids')).data || []).map((o: { user_id: string }) => o.user_id);
-      const nextStepsRecipients = Array.from(new Set([flight?.created_by, ...opsRecipients].filter(Boolean))) as string[];
+      const nextStepsRecipients = Array.from(new Set([flight?.created_by, ...opsTargets].filter(Boolean))) as string[];
       const adminIds = new Set((admins || []).map((a: { user_id: string }) => a.user_id));
       if (nextStepsRecipients.length > 0) {
         await supabase.from('notifications').insert(

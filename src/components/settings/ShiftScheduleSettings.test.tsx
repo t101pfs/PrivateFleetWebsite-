@@ -22,6 +22,7 @@ vi.mock('@/integrations/supabase/client', () => {
       select: () => query,
       order: () => query,
       limit: () => query,
+      range: (from: number, to: number) => { rows = rows.slice(from, to + 1); return query; },
       gte: (c: string, v: string) => narrow((r) => String(r[c]) >= v),
       eq: (c: string, v: unknown) => narrow((r) => r[c] === v),
       neq: (c: string, v: unknown) => narrow((r) => r[c] !== v),
@@ -86,6 +87,16 @@ const addShift = async (date: string, period: string, ops: string) => {
 
 const DAY = 'Day (08:00–22:00 KSA)';
 const NIGHT = 'Night (22:00–08:00 KSA)';
+
+it('lists past months too, beyond the 1,000 rows one request returns', async () => {
+  db.shift_schedules = [
+    ...Array.from({ length: 1000 }, (_, i) => shift(`n${i}`, '2099-01-10', ['s1', 's2'])),
+    shift('old', '2020-03-05', ['s1', 's2']),
+  ];
+  await renderPage();
+  fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+  expect(screen.getByText('Thursday, Mar 5, 2020')).toBeInTheDocument();
+});
 
 describe('duplicate shift validation', () => {
   it('rejects the same person, period and date even with a different pair', async () => {
