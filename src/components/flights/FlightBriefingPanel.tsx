@@ -12,10 +12,11 @@ import { toast } from 'sonner';
 import { friendlyError } from '@/lib/friendlyError';
 import { downloadBlob } from '@/lib/quotation-pdf';
 import { fetchCompanyLogo } from '@/lib/fetchCompanyLogo';
-import { generateFlightBriefingPdf, type BriefingLeg, type BriefingPassenger } from '@/lib/flight-briefing-pdf';
+import { generateFlightBriefingPdf, type BriefingPassenger } from '@/lib/flight-briefing-pdf';
 import { BriefingPassengerGrid } from '@/components/flights/BriefingPassengerGrid';
 import { BriefingDocumentsCard } from '@/components/flights/BriefingDocumentsCard';
 import { notifyFlightSales } from '@/lib/notifyFlightSales';
+import { arrivalOnDepartureClock, briefingIssuedDate, legArrival, legDuration, type RouteLeg } from '@/lib/briefingTimes';
 
 interface SlotPermitRow {
   label: string;
@@ -66,29 +67,6 @@ const trimTime = (t: string | null | undefined) => (t ? t.slice(0, 5) : '');
 function routeStops(legs: Array<{ from: string; to: string }>): string[] {
   const stops = [legs[0]?.from, ...legs.map((l) => l.to)].filter((s): s is string => !!s && s.trim().length > 0);
   return stops.filter((s, i) => i === 0 || s !== stops[i - 1]);
-}
-
-// "2h 30m", "1h", "~2h", "2:30", "90 min" -> minutes (null if it can't tell)
-function parseDurationMinutes(text: string): number | null {
-  const clock = text.match(/^\s*~?\s*(\d{1,2}):(\d{2})\s*$/);
-  if (clock) return parseInt(clock[1]) * 60 + parseInt(clock[2]);
-  const hours = text.match(/(\d+(?:\.\d+)?)\s*h/i);
-  const mins = text.match(/(\d+)\s*m/i);
-  if (!hours && !mins) return null;
-  return Math.round((hours ? parseFloat(hours[1]) * 60 : 0) + (mins ? parseInt(mins[1]) : 0));
-}
-
-// Departure + duration. Not adjusted for time zones — Ops can overwrite it
-// with the destination's local time when that differs.
-function computeArrival(departure: string, duration: string): string {
-  const dep = departure.match(/^(\d{1,2}):(\d{2})/);
-  const durMins = parseDurationMinutes(duration);
-  if (!dep || durMins === null) return '';
-  const total = parseInt(dep[1]) * 60 + parseInt(dep[2]) + durMins;
-  const wrapped = ((total % 1440) + 1440) % 1440;
-  const hh = String(Math.floor(wrapped / 60)).padStart(2, '0');
-  const mm = String(wrapped % 60).padStart(2, '0');
-  return `${hh}:${mm}${total >= 1440 ? ' (+1)' : ''}`;
 }
 
 export function FlightBriefingPanel({ flightId }: { flightId: string }) {
@@ -173,17 +151,18 @@ export function FlightBriefingPanel({ flightId }: { flightId: string }) {
   });
 
   // Straight from the flight details: departure time from the request,
-  // duration from the aircraft option; arrival is departure + duration.
+  // duration from the aircraft option; arrival is worked out from both, in
+  // the destination's local time.
   const autoDeparture = trimTime(flight?.departure_time);
   const autoDuration = selectedOption?.estimated_duration || '';
 
   // Same route list the document itself uses - shared here so the
   // per-leg handling agent inputs are labeled with the exact same routes.
-  const legs: BriefingLeg[] = useMemo(() => {
+  const legs: Array<RouteLeg & { departureTime: string }> = useMemo(() => {
     const legsRaw = flight?.flight_legs as Array<Record<string, string>> | null | undefined;
     return Array.isArray(legsRaw) && legsRaw.length > 0
-      ? legsRaw.map((l) => ({ date: l.date || l.departure_date || flight?.departure_date || '', from: l.from || l.route_from || flight?.route_from || '', to: l.to || l.route_to || flight?.route_to || '' }))
-      : [{ date: flight?.departure_date || '', from: flight?.route_from || '', to: flight?.route_to || '' }];
+      ? legsRaw.map((l) => ({ date: l.date || l.departure_date || flight?.departure_date || '', from: l.from || l.route_from || flight?.route_from || '', to: l.to || l.route_to || flight?.route_to || '', departureTime: trimTime(l.departureTime || l.departure_time || flight?.departure_time) }))
+      : [{ date: flight?.departure_date || '', from: flight?.route_from || '', to: flight?.route_to || '', departureTime: trimTime(flight?.departure_time) }];
   }, [flight]);
 
   useEffect(() => {
@@ -205,7 +184,11 @@ export function FlightBriefingPanel({ flightId }: { flightId: string }) {
       setOverridden({
         departure_time: !!savedDeparture && savedDeparture !== autoDeparture,
         flight_duration: !!savedDuration && savedDuration !== autoDuration,
-        arrival_time: !!savedArrival && savedArrival !== computeArrival(depValue, durValue),
+        // Arrivals saved before timezones were handled hold departure +
+        // duration; those weren't typed by anyone, so they get corrected.
+        arrival_time: !!savedArrival
+          && savedArrival !== legArrival(legs[0], depValue, durValue)
+          && savedArrival !== arrivalOnDepartureClock(depValue, durValue),
       });
       setSlots(Array.isArray(briefing.slots_permits) ? briefing.slots_permits : []);
 
@@ -231,7 +214,15 @@ export function FlightBriefingPanel({ flightId }: { flightId: string }) {
 
   const departureValue = overridden.departure_time ? form.departure_time : autoDeparture || form.departure_time;
   const durationValue = overridden.flight_duration ? form.flight_duration : autoDuration || form.flight_duration;
-  const arrivalValue = overridden.arrival_time ? form.arrival_time : computeArrival(departureValue, durationValue) || form.arrival_time;
+  const autoArrival = legArrival(legs[0], departureValue, durationValue);
+  const arrivalValue = overridden.arrival_time ? form.arrival_time : autoArrival || form.arrival_time;
+  // The three fields above are the first leg's; the rest follow the flight's
+  // own leg details.
+  const timedLegs = legs.map((leg, i) => {
+    if (i === 0) return { ...leg, departureTime: departureValue, arrivalTime: arrivalValue, duration: durationValue };
+    const duration = legDuration(leg, legs[0], durationValue);
+    return { ...leg, duration, arrivalTime: legArrival(leg, leg.departureTime, duration) };
+  });
   const anyOverridden = Object.values(overridden).some(Boolean);
 
   // Same padding the load effect applies, so a leg count that hasn't
@@ -355,13 +346,10 @@ export function FlightBriefingPanel({ flightId }: { flightId: string }) {
       const blob = await generateFlightBriefingPdf({
         logo,
         briefingNumber,
-        date: flight?.departure_date || '',
+        issuedDate: briefingIssuedDate(briefing?.reviewed_at),
         aircraftType: selectedOption?.aircraft_type || '',
         aircraftRegistration: selectedOption?.aircraft_registration || '',
-        legs,
-        departureTime: departureValue,
-        arrivalTime: arrivalValue,
-        flightDuration: durationValue,
+        legs: timedLegs,
         paxNumber: flight?.passengers || passengers.length,
         handlingAgents: briefing?.handling_agents || '',
         handlingAgentsLegs: form.handling_agents_legs,
@@ -441,8 +429,8 @@ export function FlightBriefingPanel({ flightId }: { flightId: string }) {
             <div className="space-y-1.5">
               <Label>Arrival Time</Label>
               <Input placeholder="e.g. 10:30" value={arrivalValue} onChange={(e) => editAuto('arrival_time', e.target.value)} disabled={!canEdit} />
-              {!overridden.arrival_time && computeArrival(departureValue, durationValue) && (
-                <p className="text-[11px] text-muted-foreground">Departure + duration</p>
+              {!overridden.arrival_time && autoArrival && (
+                <p className="text-[11px] text-muted-foreground">Local time at destination</p>
               )}
             </div>
             <div className="space-y-1.5">
@@ -451,6 +439,17 @@ export function FlightBriefingPanel({ flightId }: { flightId: string }) {
               {!overridden.flight_duration && autoDuration && <p className="text-[11px] text-muted-foreground">From the aircraft option</p>}
             </div>
           </div>
+
+          {timedLegs.length > 1 && (
+            <div className="text-xs text-muted-foreground space-y-0.5">
+              <p>The times above are for the first leg. The other legs follow the flight details (arrivals in local time):</p>
+              {timedLegs.slice(1).map((leg, i) => (
+                <p key={i} className="text-foreground">
+                  {leg.date} · {leg.from || '—'} {leg.departureTime || '—'} → {leg.to || '—'} {leg.arrivalTime || '—'} · {leg.duration || '—'}
+                </p>
+              ))}
+            </div>
+          )}
 
           {canEdit && anyOverridden && (
             <Button variant="ghost" size="sm" className="h-7 px-2 text-xs -mt-2" onClick={() => setOverridden(noOverrides)}>
@@ -471,7 +470,7 @@ export function FlightBriefingPanel({ flightId }: { flightId: string }) {
                 <div key={i} className="space-y-1">
                   {legs.length > 1 && (
                     <p className="text-xs font-medium text-muted-foreground">
-                      {leg.from || '—'} → {leg.to || '—'}
+                      {leg.from || '—'}
                     </p>
                   )}
                   <Input

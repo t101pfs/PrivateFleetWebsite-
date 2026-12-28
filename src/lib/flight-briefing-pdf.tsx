@@ -46,9 +46,14 @@ const styles = StyleSheet.create({
 });
 
 export interface BriefingLeg {
+  /** Departure date */
   date: string;
   from: string;
   to: string;
+  departureTime: string;
+  /** Local time at the destination */
+  arrivalTime: string;
+  duration: string;
 }
 
 export interface BriefingPassenger {
@@ -65,13 +70,11 @@ export interface FlightBriefingData {
    * PFS logo is used when omitted. */
   logo?: string | null;
   briefingNumber: string;
-  date: string;
+  /** The day the briefing was issued, not the flight's date (see legs) */
+  issuedDate: string;
   aircraftType: string;
   aircraftRegistration: string;
   legs: BriefingLeg[];
-  departureTime: string;
-  arrivalTime: string;
-  flightDuration: string;
   paxNumber: number;
   handlingAgents: string;
   /** One entry per leg (same order as `legs`), used when set instead of the
@@ -90,16 +93,16 @@ const dash = (v?: string | null) => (v && v.trim() ? v : '—');
 // One row per leg once per-leg handling agent text has actually been
 // entered; otherwise falls back to the single legacy string in one row
 // (older briefings that were never re-entered under the per-leg form).
-function handlingRows(data: FlightBriefingData): Array<{ route: string; text: string }> {
+function handlingRows(data: FlightBriefingData): Array<{ airport: string; text: string }> {
   const perLeg = data.handlingAgentsLegs && data.handlingAgentsLegs.some((t) => t && t.trim());
   if (perLeg) {
     return data.legs.map((leg, i) => ({
-      route: `${dash(leg.from)} → ${dash(leg.to)}`,
+      airport: dash(leg.from),
       text: data.handlingAgentsLegs?.[i] || '',
     }));
   }
   return [{
-    route: data.legs.length > 1 ? 'All legs' : `${dash(data.legs[0]?.from)} → ${dash(data.legs[0]?.to)}`,
+    airport: data.legs.length > 1 ? 'All airports' : dash(data.legs[0]?.from),
     text: data.handlingAgents,
   }];
 }
@@ -145,7 +148,7 @@ export function FlightBriefingDocument({ data }: { data: FlightBriefingData }) {
 
         <Text style={styles.docTitle}>Flight Briefing</Text>
 
-        <Text style={styles.metaRow}>Date: {dash(data.date)}</Text>
+        <Text style={styles.metaRow}>Date Issued: {dash(data.issuedDate)}</Text>
         <Text style={styles.metaRow}>Flight Briefing No: {dash(data.briefingNumber)}</Text>
         <View style={styles.divider} />
 
@@ -156,7 +159,7 @@ export function FlightBriefingDocument({ data }: { data: FlightBriefingData }) {
 
         <View style={styles.table}>
           <View style={styles.headGroupRow}>
-            <Text style={[styles.headCell, { width: W.date }]}>Date</Text>
+            <Text style={[styles.headCell, { width: W.date }]}>Departure Date</Text>
             <Text style={[styles.headCell, { width: GROUP.departure }]}>Departure</Text>
             <Text style={[styles.headCell, { width: GROUP.arrival }]}>Arrival</Text>
             <Text style={[styles.headCell, { width: W.duration }]}>Flight Duration</Text>
@@ -172,14 +175,14 @@ export function FlightBriefingDocument({ data }: { data: FlightBriefingData }) {
             <Text style={[styles.headCell, { width: W.pax, borderRight: 'none' }]}></Text>
           </View>
 
-          {(data.legs.length ? data.legs : [{ date: data.date, from: '', to: '' }]).map((leg, i) => (
+          {(data.legs.length ? data.legs : [{ date: '', from: '', to: '', departureTime: '', arrivalTime: '', duration: '' }]).map((leg, i) => (
             <View key={i} style={styles.bodyRow}>
               <Text style={[styles.bodyCell, { width: W.date }]}>{dash(leg.date)}</Text>
-              <Text style={[styles.bodyCell, { width: W.depTime }]}>{dash(data.departureTime)}</Text>
+              <Text style={[styles.bodyCell, { width: W.depTime }]}>{dash(leg.departureTime)}</Text>
               <Text style={[styles.bodyCell, { width: W.depAirport }]}>{dash(leg.from)}</Text>
-              <Text style={[styles.bodyCell, { width: W.arrTime }]}>{dash(data.arrivalTime)}</Text>
+              <Text style={[styles.bodyCell, { width: W.arrTime }]}>{dash(leg.arrivalTime)}</Text>
               <Text style={[styles.bodyCell, { width: W.arrAirport }]}>{dash(leg.to)}</Text>
-              <Text style={[styles.bodyCell, { width: W.duration }]}>{dash(data.flightDuration)}</Text>
+              <Text style={[styles.bodyCell, { width: W.duration }]}>{dash(leg.duration)}</Text>
               <Text style={[styles.bodyCell, { width: W.pax, borderRight: 'none' }]}>{data.paxNumber || ''}</Text>
             </View>
           ))}
@@ -189,12 +192,12 @@ export function FlightBriefingDocument({ data }: { data: FlightBriefingData }) {
         <Text style={styles.sectionLabel}>Handling Agents:</Text>
         <View style={styles.table}>
           <View style={styles.headRow}>
-            <Text style={[styles.headCell, { width: '35%' }]}>Route</Text>
+            <Text style={[styles.headCell, { width: '35%' }]}>Airport</Text>
             <Text style={[styles.headCell, { width: '65%', borderRight: 'none' }]}>Handling Agent</Text>
           </View>
           {handlingRows(data).map((row, i) => (
             <View key={i} style={i % 2 === 1 ? [styles.bodyRow, { backgroundColor: COLORS.rowShade }] : styles.bodyRow}>
-              <Text style={[styles.bodyCell, { width: '35%' }]}>{row.route}</Text>
+              <Text style={[styles.bodyCell, { width: '35%' }]}>{row.airport}</Text>
               <Text style={[styles.bodyCell, { width: '65%', borderRight: 'none' }]}>{dash(row.text)}</Text>
             </View>
           ))}

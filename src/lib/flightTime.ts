@@ -83,10 +83,39 @@ export interface ArrivalEstimate extends FlightTimeEstimate {
   dayOffset: number;
 }
 
+/** Where and when a flight of `minutes` lands, on the destination's own clock -
+ * converted through each airport's timezone (worked out from its coordinates).
+ * Null if either airport isn't known or there's no date/time to start from. */
+export function localArrival(
+  from: string,
+  to: string,
+  departureDate: string,
+  departureTime: string,
+  minutes: number
+): Pick<ArrivalEstimate, 'arrivalTime' | 'arrivalDate' | 'dayOffset'> | null {
+  if (!departureDate || !/^(\d{1,2}):(\d{2})$/.test(departureTime)) return null;
+  const fromCoords = AIRPORT_COORDINATES[airportCode(from) ?? ''];
+  const toCoords = AIRPORT_COORDINATES[airportCode(to) ?? ''];
+  if (!fromCoords || !toCoords) return null;
+
+  const fromTz = tzlookup(fromCoords[0], fromCoords[1]);
+  const toTz = tzlookup(toCoords[0], toCoords[1]);
+
+  const departureUtc = fromZonedTime(`${departureDate}T${departureTime.padStart(5, '0')}:00`, fromTz);
+  if (Number.isNaN(departureUtc.getTime())) return null;
+  const arrivalUtc = new Date(departureUtc.getTime() + minutes * 60_000);
+
+  const arrivalTime = formatInTimeZone(arrivalUtc, toTz, 'HH:mm');
+  const arrivalDate = formatInTimeZone(arrivalUtc, toTz, 'yyyy-MM-dd');
+  const dayOffset = Math.round(
+    (new Date(`${arrivalDate}T00:00:00Z`).getTime() - new Date(`${departureDate}T00:00:00Z`).getTime()) / 86_400_000
+  );
+  return { arrivalTime, arrivalDate, dayOffset };
+}
+
 /** Same flight-time estimate as estimateFlightTime, plus the real local
- * arrival clock time - converted through each airport's own timezone
- * (worked out from its coordinates), not just the departure clock plus
- * flight minutes, which silently assumes both ends share a timezone. */
+ * arrival clock time - not just the departure clock plus flight minutes,
+ * which silently assumes both ends share a timezone. */
 export function estimateArrival(
   from: string,
   to: string,
@@ -95,27 +124,6 @@ export function estimateArrival(
   category?: string
 ): ArrivalEstimate | null {
   const estimate = estimateFlightTime(from, to, category);
-  const timeMatch = departureTime.match(/^(\d{1,2}):(\d{2})$/);
-  if (!estimate || !departureDate || !timeMatch) return null;
-
-  const fromCode = airportCode(from);
-  const toCode = airportCode(to);
-  if (!fromCode || !toCode) return null;
-  const fromCoords = AIRPORT_COORDINATES[fromCode];
-  const toCoords = AIRPORT_COORDINATES[toCode];
-  if (!fromCoords || !toCoords) return null;
-
-  const fromTz = tzlookup(fromCoords[0], fromCoords[1]);
-  const toTz = tzlookup(toCoords[0], toCoords[1]);
-
-  const departureUtc = fromZonedTime(`${departureDate}T${departureTime}:00`, fromTz);
-  const arrivalUtc = new Date(departureUtc.getTime() + estimate.minutes * 60_000);
-
-  const arrivalTime = formatInTimeZone(arrivalUtc, toTz, 'HH:mm');
-  const arrivalDate = formatInTimeZone(arrivalUtc, toTz, 'yyyy-MM-dd');
-  const dayOffset = Math.round(
-    (new Date(`${arrivalDate}T00:00:00Z`).getTime() - new Date(`${departureDate}T00:00:00Z`).getTime()) / 86_400_000
-  );
-
-  return { ...estimate, arrivalTime, arrivalDate, dayOffset };
+  const arrival = estimate && localArrival(from, to, departureDate, departureTime, estimate.minutes);
+  return arrival ? { ...estimate, ...arrival } : null;
 }
