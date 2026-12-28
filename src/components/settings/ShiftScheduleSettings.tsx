@@ -12,6 +12,9 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Loader2, Plus, Pencil, Trash2, Sun, Moon, FileUp } from 'lucide-react';
 import { toast } from 'sonner';
+import { ListPagination } from '@/components/ListPagination';
+import { usePagination } from '@/hooks/usePagination';
+import { splitPages } from '@/lib/pagination';
 import { friendlyError } from '@/lib/friendlyError';
 import { format, subDays } from 'date-fns';
 import { ShiftScheduleUploadDialog } from './ShiftScheduleUploadDialog';
@@ -31,6 +34,9 @@ interface PersonOption {
   full_name: string | null;
   email: string;
 }
+
+// Pages are counted in shifts, but one date's shifts always stay together.
+const shiftsInGroup = ([, dayShifts]: [string, ShiftRow[]]) => dayShifts.length;
 
 const emptyForm = { shift_date: '', shift_type: 'day' as 'day' | 'night', ops_id: '', paired_user_id_1: '', paired_user_id_2: '', notes: '' };
 
@@ -254,6 +260,13 @@ export function ShiftScheduleSettings({ readOnly = false }: ShiftScheduleSetting
     return groupedByDate[groupedByDate.length - 1][0];
   }, [groupedByDate, now.date]);
 
+  // Same reasoning for paging: open on whichever page holds that date.
+  const defaultPage = useMemo(() => {
+    const index = splitPages(groupedByDate, shiftsInGroup).findIndex((page) => page.some(([date]) => date === scrollTargetDate));
+    return index === -1 ? 1 : index + 1;
+  }, [groupedByDate, scrollTargetDate]);
+  const { paging, goToPage, topRef } = usePagination(groupedByDate, { sizeOf: shiftsInGroup, defaultPage });
+
   useEffect(() => {
     if (hasScrolledRef.current || isLoading || !scrollTargetDate) return;
     hasScrolledRef.current = true;
@@ -297,8 +310,8 @@ export function ShiftScheduleSettings({ readOnly = false }: ShiftScheduleSetting
       ) : groupedByDate.length === 0 ? (
         <Card><CardContent className="p-8 text-center text-muted-foreground">No shifts scheduled yet.</CardContent></Card>
       ) : (
-        <div className="space-y-4">
-          {groupedByDate.map(([date, dayShifts]) => (
+        <div ref={topRef} className="space-y-4 scroll-mt-20">
+          {paging.visible.map(([date, dayShifts]) => (
             <div key={date} ref={date === scrollTargetDate ? todayRowRef : undefined} className="space-y-2 scroll-mt-20">
               <p className="text-sm font-semibold">{format(new Date(date + 'T00:00:00'), 'EEEE, MMM d, yyyy')}</p>
               <div className="grid gap-3">
@@ -340,6 +353,7 @@ export function ShiftScheduleSettings({ readOnly = false }: ShiftScheduleSetting
               </div>
             </div>
           ))}
+          <ListPagination paging={paging} onPageChange={goToPage} />
         </div>
       )}
 

@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { FlightsPagination } from '@/components/flights/FlightsPagination';
+import { ListPagination } from '@/components/ListPagination';
 import { cn } from '@/lib/utils';
 import { paginate } from '@/lib/pagination';
 import { AlertTriangle, ChevronRight, Inbox } from 'lucide-react';
@@ -256,7 +256,7 @@ export function LeadsTable({ leads, page, onPageChange, ownerNameById, onRowClic
       </div>
     </div>
 
-    <FlightsPagination paging={paging} onPageChange={goToPage} />
+    <ListPagination paging={paging} onPageChange={goToPage} />
     </div>
   );
 }

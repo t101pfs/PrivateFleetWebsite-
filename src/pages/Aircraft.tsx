@@ -14,6 +14,8 @@ import { AvailabilityBadge } from '@/components/aircraft/AvailabilityBadge';
 import { AvailabilityOverview } from '@/components/aircraft/AvailabilityOverview';
 import { UpdateAvailabilityDialog } from '@/components/aircraft/UpdateAvailabilityDialog';
 import { useAuth } from '@/contexts/AuthContext';
+import { ListPagination } from '@/components/ListPagination';
+import { usePagination } from '@/hooks/usePagination';
 import { canManageAircraft } from '@/hooks/useAircraftAvailability';
 import { REMINDER_FREQUENCY_LABEL, formatAppDateTime, type ReminderFrequency } from '@/lib/aircraftAvailability';
 import {
@@ -99,6 +101,9 @@ export default function Aircraft() {
     [op.name, op.contact_email, op.country].some((v) => v?.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
+  const aircraftPages = usePagination(filteredAircraft, { resetKey: searchQuery });
+  const operatorPages = usePagination(filteredOperators, { resetKey: searchQuery });
+
   const openAddAircraft = () => { setEditAircraft(null); setAircraftDialogOpen(true); };
   const openEditAircraft = (ac: AircraftRow) => { setEditAircraft(ac); setAircraftDialogOpen(true); };
   const openAddOperator = () => { setEditOperator(null); setOperatorDialogOpen(true); };
@@ -164,8 +169,8 @@ export default function Aircraft() {
                 {aircraft.length === 0 ? 'No aircraft on file yet — add your first one.' : 'No aircraft match your search.'}
               </div>
             ) : (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {filteredAircraft.map((ac) => {
+              <div ref={aircraftPages.topRef} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 scroll-mt-20">
+                {aircraftPages.paging.visible.map((ac) => {
                   const operator = ac.operator_id ? operatorById.get(ac.operator_id) : undefined;
                   return (
                     <div
@@ -242,6 +247,7 @@ export default function Aircraft() {
                 })}
               </div>
             )}
+            <ListPagination paging={aircraftPages.paging} onPageChange={aircraftPages.goToPage} />
           </TabsContent>
 
           <TabsContent value="operators" className="mt-0 space-y-4">
@@ -252,7 +258,7 @@ export default function Aircraft() {
               </Button>
             </div>
 
-            <div className="bg-card rounded-xl border border-border overflow-hidden overflow-x-auto">
+            <div ref={operatorPages.topRef} className="bg-card rounded-xl border border-border overflow-hidden overflow-x-auto scroll-mt-20">
               {operatorsLoading ? (
                 <div className="text-center py-12 text-muted-foreground">Loading operators...</div>
               ) : filteredOperators.length === 0 ? (
@@ -271,7 +277,7 @@ export default function Aircraft() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {filteredOperators.map((operator) => (
+                    {operatorPages.paging.visible.map((operator) => (
                       <tr key={operator.id} className="hover:bg-secondary/30 transition-colors">
                         <td data-label="Operator" className="px-6 py-4">
                           <div className="flex items-center gap-3">
@@ -317,6 +323,7 @@ export default function Aircraft() {
                 </table>
               )}
             </div>
+            <ListPagination paging={operatorPages.paging} onPageChange={operatorPages.goToPage} />
           </TabsContent>
         </Tabs>
 

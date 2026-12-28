@@ -10,6 +10,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ClientTypeForm } from '@/components/clients/ClientTypeForm';
 import { ClientDetailDialog } from '@/components/clients/ClientDetailDialog';
 import { PotentialClientDialog } from '@/components/clients/PotentialClientDialog';
+import { ListPagination } from '@/components/ListPagination';
+import { usePagination } from '@/hooks/usePagination';
 import { getLeadDisplayName, LeadRow } from '@/components/leads/leadPipeline';
 import {
   Users,
@@ -107,6 +109,9 @@ export default function CRM() {
     getLeadDisplayName(lead).toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const clientPages = usePagination(filteredClients, { resetKey: searchTerm });
+  const potentialPages = usePagination(filteredPotential, { resetKey: searchTerm });
+
   return (
     <DashboardLayout>
       <div className="space-y-6">
@@ -171,14 +176,14 @@ export default function CRM() {
             </div>
           </div>
 
-          <TabsContent value="active" className="mt-4">
-            <div className="grid gap-4">
+          <TabsContent value="active" className="mt-4 space-y-4">
+            <div ref={clientPages.topRef} className="grid gap-4 scroll-mt-20">
               {clientsLoading ? (
                 <Card><CardContent className="p-8 text-center text-muted-foreground">Loading...</CardContent></Card>
               ) : filteredClients.length === 0 ? (
                 <Card><CardContent className="p-8 text-center text-muted-foreground">No active clients found</CardContent></Card>
               ) : (
-                filteredClients.map(client => (
+                clientPages.paging.visible.map(client => (
                   <Card
                     key={client.id}
                     className="hover:shadow-md transition-shadow cursor-pointer"
@@ -231,16 +236,17 @@ export default function CRM() {
                 ))
               )}
             </div>
+            <ListPagination paging={clientPages.paging} onPageChange={clientPages.goToPage} />
           </TabsContent>
 
-          <TabsContent value="potential" className="mt-4">
-            <div className="grid gap-4">
+          <TabsContent value="potential" className="mt-4 space-y-4">
+            <div ref={potentialPages.topRef} className="grid gap-4 scroll-mt-20">
               {potentialLoading ? (
                 <Card><CardContent className="p-8 text-center text-muted-foreground">Loading...</CardContent></Card>
               ) : filteredPotential.length === 0 ? (
                 <Card><CardContent className="p-8 text-center text-muted-foreground">No potential clients found</CardContent></Card>
               ) : (
-                filteredPotential.map((lead) => {
+                potentialPages.paging.visible.map((lead) => {
                   const badge = STAGE_BADGE[lead.status || 'new'] || STAGE_BADGE.new;
                   return (
                     <Card
@@ -285,6 +291,7 @@ export default function CRM() {
                 })
               )}
             </div>
+            <ListPagination paging={potentialPages.paging} onPageChange={potentialPages.goToPage} />
           </TabsContent>
         </Tabs>
 

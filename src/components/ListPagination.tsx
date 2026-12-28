@@ -1,22 +1,22 @@
 import { Button } from '@/components/ui/button';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import type { paginate } from '@/lib/pagination';
+import type { Paging } from '@/lib/pagination';
 
-interface FlightsPaginationProps {
-  paging: ReturnType<typeof paginate>;
+interface ListPaginationProps {
+  paging: Paging<unknown>;
   onPageChange: (page: number) => void;
 }
 
-/** Range + Previous/Next under a flights list. Renders nothing when
+/** Range + Previous/Next under a list. Renders nothing when
  * everything fits on one page. */
-export function FlightsPagination({ paging, onPageChange }: FlightsPaginationProps) {
-  const { visible, currentPage, pageCount, start, total } = paging;
+export function ListPagination({ paging, onPageChange }: ListPaginationProps) {
+  const { currentPage, pageCount, from, to, total } = paging;
   if (pageCount <= 1) return null;
 
   return (
-    <nav aria-label="Flights pages" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+    <nav aria-label="Pagination" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
       <span>
-        Showing {start + 1}–{start + visible.length} of {total}
+        Showing {from}–{to} of {total}
       </span>
       <div className="flex items-center gap-2">
         <Button variant="outline" size="sm" disabled={currentPage === 1} onClick={() => onPageChange(currentPage - 1)}>

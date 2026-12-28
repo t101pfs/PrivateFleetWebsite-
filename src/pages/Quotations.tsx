@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { usePagination } from '@/hooks/usePagination';
 import { useViewQuotationPdf } from '@/hooks/useViewQuotationPdf';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
+import { ListPagination } from '@/components/ListPagination';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -31,6 +33,12 @@ interface QuoteRow {
   notes: string | null;
   flight_id: string | null;
   aircraft: { tail_number: string; aircraft_type: string } | null;
+}
+
+/** One flight's quote history, or a lone quote with no flight. */
+interface QuoteGroup {
+  flightId: string | null;
+  quotes: QuoteRow[];
 }
 
 function QuoteCard({
@@ -256,7 +264,7 @@ export default function Quotations() {
   // one flight when this was backfilled) falls into "Other Quotes" instead
   // of being hidden. `quotes` is already newest-first, so each group's own
   // list - and the groups themselves, by first-seen order - stay newest-first too.
-  const { flightGroups, otherQuotes } = useMemo(() => {
+  const quoteGroups = useMemo(() => {
     const byFlight = new Map<string, QuoteRow[]>();
     const other: QuoteRow[] = [];
     for (const q of filteredQuotes) {
@@ -264,9 +272,14 @@ export default function Quotations() {
       const list = byFlight.get(q.flight_id);
       if (list) list.push(q); else byFlight.set(q.flight_id, [q]);
     }
-    const groups = Array.from(byFlight.entries()).map(([flightId, qs]) => ({ flightId, quotes: qs }));
-    return { flightGroups: groups, otherQuotes: other };
+    const groups: QuoteGroup[] = Array.from(byFlight.entries()).map(([flightId, qs]) => ({ flightId, quotes: qs }));
+    return [...groups, ...other.map((q) => ({ flightId: null, quotes: [q] }))];
   }, [filteredQuotes]);
+
+  // Counted in quotes, but a flight's quotes always stay on the same page.
+  const { paging, goToPage, topRef } = usePagination(quoteGroups, { resetKey: searchTerm, sizeOf: (g) => g.quotes.length });
+  const flightGroups = paging.visible.filter((g) => g.flightId);
+  const otherQuotes = paging.visible.filter((g) => !g.flightId).flatMap((g) => g.quotes);
 
   // Stats
   // A flight can be re-quoted many times (flight_requests.quotation_id just
@@ -369,7 +382,7 @@ export default function Quotations() {
             </p>
           </div>
 
-          <div className="space-y-4">
+          <div ref={topRef} className="space-y-4 scroll-mt-20">
             {quotesLoading ? (
               <Card><CardContent className="p-8 text-center text-muted-foreground">Loading...</CardContent></Card>
             ) : filteredQuotes.length === 0 ? (
@@ -441,6 +454,7 @@ export default function Quotations() {
               </>
             )}
           </div>
+          <ListPagination paging={paging} onPageChange={goToPage} />
         </div>
       </div>
     </DashboardLayout>
