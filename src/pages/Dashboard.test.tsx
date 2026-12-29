@@ -21,11 +21,19 @@ db.tables = {
     ...Array.from({ length: 12 }, (_, i) => flight(`open-${i}`, 'in_progress')),
     // Sorts after the first ten, where the list used to be cut off.
     flight('mine', 'in_progress', { created_by: 'me', departure_date: '2031-01-01' }),
-    flight('done', 'completed', { operator_contract_signed_at: now }),
+    flight('done', 'completed', { lead_id: 'l-done', operator_contract_signed_at: now }),
     flight('sar', 'confirmed', { operator_contract_signed_at: now, pricing_breakdown: { final_total: 37_500, currency: 'SAR' } }),
     flight('old-sale', 'completed', { operator_contract_signed_at: longAgo }),
     flight('lost-now', 'lost'),
     flight('lost-before', 'lost'),
+  ],
+  leads: [
+    { id: 'l1', status: 'new' },
+    { id: 'l2', status: 'quoted' },
+    { id: 'l3', status: 'negotiation' },
+    { id: 'l-won', status: 'converted', converted_to_client_id: 'c' },
+    { id: 'l-lost', status: 'lost' },
+    { id: 'l-done', status: 'qualified' },
   ],
   flight_status_history: [
     { flight_id: 'lost-now', new_status_sales: 'lost', previous_status_sales: 'in_progress', created_at: now },
@@ -84,7 +92,11 @@ describe('admin dashboard', () => {
     await waitFor(() => expect(card('Revenue')).toContain('$20K'));
     expect(card('Confirmed Flights')).toContain('2This Week · $20K in value');
     expect(card('Lost Flights')).toContain('1This Week · $10K quoted');
-    expect(card('Active Flights')).toContain('14');
+  });
+
+  it('counts open flights by the Flights page rule', async () => {
+    renderPage();
+    await waitFor(() => expect(card('Open Flights')).toContain('Open Flights3+ 1 confirmed, not completed'));
   });
 
   it('finds my flight even when many others depart first', async () => {

@@ -4,6 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { DateRangeOption, appToday, getDateRangeBounds, dateRangeTrendLabels } from '@/lib/dateRanges';
 import { SOLD_STATUSES, totalClosed } from '@/lib/dashboardMetrics';
+import { resolveListStage } from '@/components/leads/leadPipeline';
 import { fetchClosedFlights } from '@/hooks/useClosedFlights';
 
 export interface Trend {
@@ -13,7 +14,10 @@ export interface Trend {
 }
 
 export interface DashboardStats {
-  activeRequests: number;
+  /** Deals neither won nor lost - the same count as Open Flights on the Flights page. */
+  openFlights: number;
+  /** Confirmed flights still to be completed. Not part of openFlights. */
+  awaitingCompletion: number;
   // Sales and Admin, for the selected period. Amounts are in USD.
   revenue: number;
   revenueTrend?: Trend;
@@ -43,6 +47,18 @@ async function countRows(query: PromiseLike<{ count: number | null; error: unkno
   const { count, error } = await query;
   if (error) throw error;
   return count ?? 0;
+}
+
+/** Uses the Flights page's own stage rule, so both pages show one number. */
+async function countOpenFlights(): Promise<number> {
+  const [leads, completed] = await Promise.all([
+    supabase.from('leads').select('id, status, converted_to_client_id'),
+    supabase.from('flight_requests').select('lead_id').eq('status_sales', 'completed').not('lead_id', 'is', null),
+  ]);
+  if (leads.error) throw leads.error;
+  if (completed.error) throw completed.error;
+  const completedLeadIds = new Set(completed.data.map((f) => f.lead_id));
+  return leads.data.filter((l) => resolveListStage(l, completedLeadIds.has(l.id)) === 'open').length;
 }
 
 // Percent change from `previous` to `current`. Undefined when the previous
@@ -136,7 +152,8 @@ export function useDashboardStats(dateRange: DateRangeOption = 'month') {
     queryKey: ['dashboard-stats', effectiveRole, supabaseUser?.id, dateRange],
     queryFn: async (): Promise<DashboardStats> => {
       const stats: DashboardStats = {
-        activeRequests: 0,
+        openFlights: 0,
+        awaitingCompletion: 0,
         optionsAwaitingReview: 0,
         totalClients: 0,
         pendingRequests: 0,
@@ -154,13 +171,18 @@ export function useDashboardStats(dateRange: DateRangeOption = 'month') {
       const period = getDateRangeBounds(dateRange);
 
       if (isSales || isAdmin) {
-        // No "my own" filter: for Sales, row-level security already limits
-        // this to flights they created, own as lead assignee or share - the
-        // same flights the lists further down the page show.
-        const flights = supabase.from('flight_requests').select('*', { count: 'exact', head: true });
-        stats.activeRequests = await countRows(flights.not('status_sales', 'in', CLOSED));
+        // No "my own" filter on these counts: row-level security already
+        // limits Sales to the flights they work on, as on the Flights page.
+        const [openFlights, awaitingCompletion, closed] = await Promise.all([
+          countOpenFlights(),
+          countRows(
+            supabase.from('flight_requests').select('*', { count: 'exact', head: true }).eq('status_sales', 'confirmed')
+          ),
+          fetchClosedFlights(),
+        ]);
+        stats.openFlights = openFlights;
+        stats.awaitingCompletion = awaitingCompletion;
 
-        const closed = await fetchClosedFlights();
         const own = isRealSales ? closed.filter((f) => f.ownerId === userId) : closed;
         const sold = totalClosed(own, 'sold', period.startAt, period.endAt);
         const prevSold = totalClosed(own, 'sold', period.prevStartAt, period.prevEndAt);
