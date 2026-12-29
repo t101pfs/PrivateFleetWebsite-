@@ -2,7 +2,9 @@ import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { DateRangeOption, getDateRangeBounds, dateRangeTrendLabels } from '@/lib/dateRanges';
+import { DateRangeOption, appToday, getDateRangeBounds, dateRangeTrendLabels } from '@/lib/dateRanges';
+import { SOLD_STATUSES, totalClosed } from '@/lib/dashboardMetrics';
+import { fetchClosedFlights } from '@/hooks/useClosedFlights';
 
 export interface Trend {
   value: number;
@@ -11,40 +13,44 @@ export interface Trend {
 }
 
 export interface DashboardStats {
-  // Sales stats
   activeRequests: number;
+  // Sales and Admin, for the selected period. Amounts are in USD.
+  revenue: number;
+  revenueTrend?: Trend;
+  confirmedFlightsCount: number;
+  confirmedFlightsAmount: number;
+  lostFlightsCount: number;
+  lostFlightsAmount: number;
+  /** Flights left out of those amounts because their currency has no exchange rate. */
+  unconvertedCount: number;
+  // Sales
   /** Quotation options Ops has published and is waiting on this rep to review/select before a quotation can go out. */
   optionsAwaitingReview: number;
   totalClients: number;
-  monthRevenue: number;
-  monthRevenueTrend?: Trend;
-  // Operations stats
+  // Operations
   pendingRequests: number;
   inSourcing: number;
   confirmedToday: number;
   assignedFlights: number;
   assignedFlightsTrend?: Trend;
-  // Admin stats
-  totalUsers: number;
-  totalAircraft: number;
-  revenueMTD: number;
-  revenueMTDTrend?: Trend;
-  lostFlightsCount: number;
-  lostFlightsAmount: number;
-  confirmedFlightsCount: number;
-  confirmedFlightsAmount: number;
-  completedFlightsCount: number;
-  completedFlightsAmount: number;
 }
 
-// Percent change from `previous` to `current`, for the given period.
-// Undefined when there's nothing to compare (both periods are zero).
+const CLOSED = '(completed,cancelled,lost)';
+const DEAD = '(cancelled,lost)';
+
+/** Throws on failure, so a failed query is never shown as a real zero. */
+async function countRows(query: PromiseLike<{ count: number | null; error: unknown }>): Promise<number> {
+  const { count, error } = await query;
+  if (error) throw error;
+  return count ?? 0;
+}
+
+// Percent change from `previous` to `current`. Undefined when the previous
+// period was zero: there is no percentage to give.
 function computeTrend(current: number, previous: number, range: DateRangeOption): Trend | undefined {
-  if (current === 0 && previous === 0) return undefined;
-  const label = dateRangeTrendLabels[range];
-  if (previous === 0) return { value: 100, isPositive: true, label };
+  if (previous === 0) return undefined;
   const change = ((current - previous) / previous) * 100;
-  return { value: Math.round(change), isPositive: change >= 0, label };
+  return { value: Math.round(change), isPositive: change >= 0, label: dateRangeTrendLabels[range] };
 }
 
 export function useDashboardStats(dateRange: DateRangeOption = 'month') {
@@ -133,189 +139,86 @@ export function useDashboardStats(dateRange: DateRangeOption = 'month') {
         activeRequests: 0,
         optionsAwaitingReview: 0,
         totalClients: 0,
-        monthRevenue: 0,
         pendingRequests: 0,
         inSourcing: 0,
         confirmedToday: 0,
         assignedFlights: 0,
-        totalUsers: 0,
-        totalAircraft: 0,
-        revenueMTD: 0,
-        lostFlightsCount: 0,
-        lostFlightsAmount: 0,
+        revenue: 0,
         confirmedFlightsCount: 0,
         confirmedFlightsAmount: 0,
-        completedFlightsCount: 0,
-        completedFlightsAmount: 0,
+        lostFlightsCount: 0,
+        lostFlightsAmount: 0,
+        unconvertedCount: 0,
       };
+      const userId = supabaseUser!.id;
+      const period = getDateRangeBounds(dateRange);
 
-      const today = new Date().toISOString().split('T')[0];
-      const { start: periodStart, prevStart: prevPeriodStart, prevEnd: prevPeriodEnd } = getDateRangeBounds(dateRange);
+      if (isSales || isAdmin) {
+        // No "my own" filter: for Sales, row-level security already limits
+        // this to flights they created, own as lead assignee or share - the
+        // same flights the lists further down the page show.
+        const flights = supabase.from('flight_requests').select('*', { count: 'exact', head: true });
+        stats.activeRequests = await countRows(flights.not('status_sales', 'in', CLOSED));
+
+        const closed = await fetchClosedFlights();
+        const own = isRealSales ? closed.filter((f) => f.ownerId === userId) : closed;
+        const sold = totalClosed(own, 'sold', period.startAt, period.endAt);
+        const prevSold = totalClosed(own, 'sold', period.prevStartAt, period.prevEndAt);
+        const lost = totalClosed(own, 'lost', period.startAt, period.endAt);
+        stats.revenue = sold.amount;
+        stats.revenueTrend = computeTrend(sold.amount, prevSold.amount, dateRange);
+        stats.confirmedFlightsCount = sold.count;
+        stats.confirmedFlightsAmount = sold.amount;
+        stats.lostFlightsCount = lost.count;
+        stats.lostFlightsAmount = lost.amount;
+        stats.unconvertedCount = sold.unconverted + lost.unconverted;
+      }
 
       if (isSales) {
-        // Active requests: scoped to this user for a real Sales rep; system-wide
-        // when a super_admin is browsing the Sales-styled view.
-        let activeQuery = supabase
-          .from('flight_requests')
-          .select('*', { count: 'exact', head: true })
-          .not('status_sales', 'in', '("completed","cancelled","lost")');
-        if (isRealSales) activeQuery = activeQuery.eq('created_by', supabaseUser?.id);
-        const { count: activeCount } = await activeQuery;
-        stats.activeRequests = activeCount || 0;
-
         // Options Ops has published and is waiting on this rep to review and
         // select before a quotation can be sent - the clearest "do this now"
         // item on a Sales rep's plate.
-        let reviewQuery = supabase
-          .from('flight_requests')
-          .select('*', { count: 'exact', head: true })
-          .eq('options_status', 'options_prepared');
-        if (isRealSales) reviewQuery = reviewQuery.eq('created_by', supabaseUser?.id);
-        const { count: reviewCount } = await reviewQuery;
-        stats.optionsAwaitingReview = reviewCount || 0;
+        stats.optionsAwaitingReview = await countRows(
+          supabase
+            .from('flight_requests')
+            .select('*', { count: 'exact', head: true })
+            .eq('options_status', 'options_prepared')
+            .not('status_sales', 'in', CLOSED)
+        );
 
-        // Total clients: this user's own clients for a real Sales rep, all clients otherwise
-        let clientQuery = supabase
-          .from('clients')
-          .select('*', { count: 'exact', head: true });
-        if (isRealSales) clientQuery = clientQuery.eq('created_by', supabaseUser?.id);
-        const { count: clientCount } = await clientQuery;
-        stats.totalClients = clientCount || 0;
-
-        // Month revenue from accepted quotes (this user's own for a real Sales rep)
-        let quotesQuery = supabase
-          .from('quotes')
-          .select('total_price');
-        if (isRealSales) quotesQuery = quotesQuery.eq('created_by', supabaseUser?.id);
-        const { data: quotes } = await quotesQuery
-          .gte('created_at', periodStart)
-          .in('status', ['accepted', 'converted']);
-        stats.monthRevenue = quotes?.reduce((sum, q) => sum + (Number(q.total_price) || 0), 0) || 0;
-
-        // Previous period revenue, for the trend indicator
-        let prevQuotesQuery = supabase
-          .from('quotes')
-          .select('total_price');
-        if (isRealSales) prevQuotesQuery = prevQuotesQuery.eq('created_by', supabaseUser?.id);
-        const { data: prevQuotes } = await prevQuotesQuery
-          .gte('created_at', prevPeriodStart)
-          .lt('created_at', prevPeriodEnd)
-          .in('status', ['accepted', 'converted']);
-        const prevMonthRevenue = prevQuotes?.reduce((sum, q) => sum + (Number(q.total_price) || 0), 0) || 0;
-        stats.monthRevenueTrend = computeTrend(stats.monthRevenue, prevMonthRevenue, dateRange);
+        // This user's own clients for a real Sales rep, all clients otherwise
+        let clientQuery = supabase.from('clients').select('*', { count: 'exact', head: true });
+        if (isRealSales) clientQuery = clientQuery.eq('created_by', userId);
+        stats.totalClients = await countRows(clientQuery);
       }
 
       if (isOps) {
         // Each Ops query is scoped to this user for a real Ops rep; system-wide
         // when a super_admin is browsing the Ops-styled view.
-        let pendingQuery = supabase
-          .from('flight_requests')
-          .select('*', { count: 'exact', head: true })
-          .in('status_ops', ['new', 'posted']);
-        if (isRealOps) pendingQuery = pendingQuery.eq('assigned_ops_id', supabaseUser?.id);
-        const { count: pendingCount } = await pendingQuery;
-        stats.pendingRequests = pendingCount || 0;
-
-        let sourcingQuery = supabase
-          .from('flight_requests')
-          .select('*', { count: 'exact', head: true })
-          .eq('status_ops', 'aircraft_sourcing');
-        if (isRealOps) sourcingQuery = sourcingQuery.eq('assigned_ops_id', supabaseUser?.id);
-        const { count: sourcingCount } = await sourcingQuery;
-        stats.inSourcing = sourcingCount || 0;
-
-        let confirmedQuery = supabase
-          .from('flight_requests')
-          .select('*', { count: 'exact', head: true })
-          .eq('status_ops', 'operator_confirmed')
-          .eq('departure_date', today);
-        if (isRealOps) confirmedQuery = confirmedQuery.eq('assigned_ops_id', supabaseUser?.id);
-        const { count: confirmedCount } = await confirmedQuery;
-        stats.confirmedToday = confirmedCount || 0;
-
-        let assignedQuery = supabase
-          .from('flight_requests')
-          .select('*', { count: 'exact', head: true })
-          .gte('departure_date', periodStart);
-        if (isRealOps) assignedQuery = assignedQuery.eq('assigned_ops_id', supabaseUser?.id);
-        const { count: assignedCount } = await assignedQuery;
-        stats.assignedFlights = assignedCount || 0;
-
-        // Same count for the previous period, for the trend indicator
-        let prevAssignedQuery = supabase
-          .from('flight_requests')
-          .select('*', { count: 'exact', head: true })
-          .gte('departure_date', prevPeriodStart)
-          .lt('departure_date', prevPeriodEnd);
-        if (isRealOps) prevAssignedQuery = prevAssignedQuery.eq('assigned_ops_id', supabaseUser?.id);
-        const { count: prevAssignedCount } = await prevAssignedQuery;
-        stats.assignedFlightsTrend = computeTrend(assignedCount || 0, prevAssignedCount || 0, dateRange);
-      }
-
-      if (isAdmin) {
-        // Total users
-        const { count: userCount } = await supabase
-          .from('profiles')
-          .select('*', { count: 'exact', head: true });
-        stats.totalUsers = userCount || 0;
-
-        // Active flights - excludes lost the same way completed/cancelled
-        // are excluded; a lost deal isn't "active" just because it never
-        // formally hit 'cancelled'.
-        const { count: activeFlightCount } = await supabase
-          .from('flight_requests')
-          .select('*', { count: 'exact', head: true })
-          .not('status_sales', 'in', '("completed","cancelled","lost")');
-        stats.activeRequests = activeFlightCount || 0;
-
-        // Total aircraft
-        const { count: aircraftCount } = await supabase
-          .from('aircraft')
-          .select('*', { count: 'exact', head: true });
-        stats.totalAircraft = aircraftCount || 0;
-
-        // Revenue for the selected period
-        const { data: quotes } = await supabase
-          .from('quotes')
-          .select('total_price')
-          .gte('created_at', periodStart)
-          .in('status', ['accepted', 'converted']);
-        stats.revenueMTD = quotes?.reduce((sum, q) => sum + (Number(q.total_price) || 0), 0) || 0;
-
-        // Previous period revenue, for the trend indicator
-        const { data: prevQuotes } = await supabase
-          .from('quotes')
-          .select('total_price')
-          .gte('created_at', prevPeriodStart)
-          .lt('created_at', prevPeriodEnd)
-          .in('status', ['accepted', 'converted']);
-        const prevRevenueMTD = prevQuotes?.reduce((sum, q) => sum + (Number(q.total_price) || 0), 0) || 0;
-        stats.revenueMTDTrend = computeTrend(stats.revenueMTD, prevRevenueMTD, dateRange);
-
-        // Lost / Confirmed / Completed: count + the quoted value each flight
-        // was worth (from the flight's own pricing_breakdown, so a flight
-        // lost or completed before ever reaching the quotes table still
-        // counts toward the total).
-        const countAndSum = async (status: string) => {
-          const { data } = await supabase
-            .from('flight_requests')
-            .select('pricing_breakdown')
-            .eq('status_sales', status);
-          const rows = data || [];
-          const amount = rows.reduce((sum, f) => sum + (Number((f.pricing_breakdown as { final_total?: number } | null)?.final_total) || 0), 0);
-          return { count: rows.length, amount };
+        const flights = () => {
+          const query = supabase.from('flight_requests').select('*', { count: 'exact', head: true });
+          return isRealOps ? query.eq('assigned_ops_id', userId) : query;
         };
-        const [lost, confirmed, completed] = await Promise.all([
-          countAndSum('lost'),
-          countAndSum('confirmed'),
-          countAndSum('completed'),
+
+        const [pending, sourcing, departingToday, assigned, prevAssigned] = await Promise.all([
+          // The Request Queue: nobody has accepted these yet, so they have no
+          // assignee to filter on.
+          countRows(
+            supabase
+              .from('flight_requests')
+              .select('*', { count: 'exact', head: true })
+              .in('status_ops', ['new', 'escalated'])
+          ),
+          countRows(flights().eq('status_ops', 'aircraft_sourcing')),
+          countRows(flights().in('status_sales', SOLD_STATUSES).eq('departure_date', appToday())),
+          countRows(flights().not('status_sales', 'in', DEAD).gte('departure_date', period.start).lt('departure_date', period.end)),
+          countRows(flights().not('status_sales', 'in', DEAD).gte('departure_date', period.prevStart).lt('departure_date', period.prevEnd)),
         ]);
-        stats.lostFlightsCount = lost.count;
-        stats.lostFlightsAmount = lost.amount;
-        stats.confirmedFlightsCount = confirmed.count;
-        stats.confirmedFlightsAmount = confirmed.amount;
-        stats.completedFlightsCount = completed.count;
-        stats.completedFlightsAmount = completed.amount;
+        stats.pendingRequests = pending;
+        stats.inSourcing = sourcing;
+        stats.confirmedToday = departingToday;
+        stats.assignedFlights = assigned;
+        stats.assignedFlightsTrend = computeTrend(assigned, prevAssigned, dateRange);
       }
 
       return stats;

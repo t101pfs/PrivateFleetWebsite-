@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { appToday } from '@/lib/dateRanges';
 
 export interface TodaysDeparture {
   id: string;
@@ -16,21 +17,19 @@ export interface TodaysDeparture {
 
 export function useTodaysDepartures() {
   const { user, supabaseUser } = useAuth();
-  const isSales = user?.role === 'sales';
   const isOps = user?.role === 'operations';
 
   return useQuery({
     queryKey: ['todays-departures', user?.role, supabaseUser?.id],
     queryFn: async (): Promise<TodaysDeparture[]> => {
-      const today = new Date().toISOString().split('T')[0];
-
       let query = supabase
         .from('flight_requests')
         .select('id, route_from, route_to, departure_time, passengers, passengers_range, client_name, status_sales, status_ops')
-        .eq('departure_date', today)
+        .eq('departure_date', appToday())
+        .not('status_sales', 'in', '(cancelled,lost)')
         .order('departure_time', { ascending: true });
 
-      if (isSales) query = query.eq('created_by', supabaseUser?.id);
+      // Sales: row-level security already limits this to their own and shared flights.
       if (isOps) query = query.eq('assigned_ops_id', supabaseUser?.id);
 
       const { data, error } = await query;

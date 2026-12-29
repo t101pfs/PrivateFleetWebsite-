@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { useClosedFlights } from '@/hooks/useClosedFlights';
+import { monthlyRevenue } from '@/lib/dashboardMetrics';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, PieChart, Pie, Cell } from 'recharts';
@@ -19,7 +21,7 @@ const chartConfig = {
 };
 
 interface DashboardChartsProps {
-  variant?: 'sales' | 'ops' | 'admin';
+  variant?: 'sales' | 'ops';
 }
 
 export function DashboardCharts({ variant = 'sales' }: DashboardChartsProps) {
@@ -28,37 +30,10 @@ export function DashboardCharts({ variant = 'sales' }: DashboardChartsProps) {
   // browsing the Ops-styled view sees system-wide data instead.
   const isRealOps = user?.role === 'operations';
   
-  // Fetch flight metrics for chart data. flight_metrics carries costs/profit
-  // and is admin-only by RLS (Sales/Ops must never see cost data), so this
-  // query only ever runs, and only ever resolves, for admins - Sales/Ops
-  // derive their flight-count chart from flight_requests instead, below.
-  const { data: flightMetrics = [] } = useQuery({
-    queryKey: ['dashboard-flight-metrics'],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('flight_metrics')
-        .select('*')
-        .order('flight_date', { ascending: true });
-      if (error) throw error;
-      return data;
-    },
-    enabled: variant === 'admin',
-  });
+  const isRealSales = user?.role === 'sales';
 
-  // Fetch quotes for revenue data
-  const { data: quotes = [] } = useQuery({
-    queryKey: ['dashboard-quotes'],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('quotes')
-        .select('created_at, total_price, status')
-        .in('status', ['accepted', 'converted'])
-        .order('created_at', { ascending: true });
-      if (error) throw error;
-      return data;
-    },
-    enabled: variant === 'sales' || variant === 'admin',
-  });
+  // Same source as the revenue card above, so the two always agree.
+  const { data: closedFlights = [] } = useClosedFlights(variant === 'sales');
 
   // Fetch flight requests for status distribution - filtered for ops users
   const { data: flightRequests = [] } = useQuery({
@@ -79,72 +54,26 @@ export function DashboardCharts({ variant = 'sales' }: DashboardChartsProps) {
     },
   });
 
-  // Generate monthly flight activity data
+  // Flights by departure month, and revenue by the month a sale was confirmed
   const flightActivityData = useMemo(() => {
-    const last6Months = Array.from({ length: 6 }, (_, i) => {
-      const date = new Date();
-      date.setMonth(date.getMonth() - (5 - i));
-      return {
-        month: date.toLocaleString('default', { month: 'short' }),
-        year: date.getFullYear(),
-        monthNum: date.getMonth(),
-      };
-    });
+    const own = isRealSales ? closedFlights.filter((f) => f.ownerId === supabaseUser?.id) : closedFlights;
+    return monthlyRevenue(own).map(({ key, month, revenue }) => ({
+      month,
+      flights: flightRequests.filter(
+        (f) => f.departure_date?.startsWith(key) && !['cancelled', 'lost'].includes(f.status_sales)
+      ).length,
+      revenue: Math.round(revenue / 100) / 10, // In thousands
+    }));
+  }, [flightRequests, closedFlights, isRealSales, supabaseUser?.id]);
 
-    return last6Months.map(({ month, year, monthNum }) => {
-      // Admins count from flight_metrics (post-flight execution records);
-      // Sales/Ops can't read that table (it carries costs/profit), so they
-      // count from flight_requests instead, which they already have scoped
-      // access to.
-      const flightCount = variant === 'admin'
-        ? flightMetrics.filter(m => {
-            const d = new Date(m.flight_date);
-            return d.getMonth() === monthNum && d.getFullYear() === year;
-          }).length
-        : flightRequests.filter(f => {
-            if (!f.departure_date) return false;
-            const d = new Date(f.departure_date);
-            return d.getMonth() === monthNum && d.getFullYear() === year;
-          }).length;
-
-      // Calculate revenue from quotes
-      const monthQuotes = quotes.filter(q => {
-        const d = new Date(q.created_at);
-        return d.getMonth() === monthNum && d.getFullYear() === year;
-      });
-
-      const revenue = monthQuotes.reduce((sum, q) => sum + (Number(q.total_price) || 0), 0);
-
-      return {
-        month,
-        flights: flightCount,
-        revenue: Math.round(revenue / 1000), // Convert to thousands
-      };
-    });
-  }, [flightMetrics, flightRequests, quotes, variant]);
-
-  // Calculate status distribution
   const statusDistribution = useMemo(() => {
-    const statusCounts = {
-      draft: 0,
-      in_progress: 0,
-      confirmed: 0,
-      completed: 0,
-    };
-
-    flightRequests.forEach(f => {
-      const status = f.status_sales;
-      if (status === 'new') statusCounts.draft++;
-      else if (status === 'in_progress') statusCounts.in_progress++;
-      else if (status === 'confirmed') statusCounts.confirmed++;
-      else if (status === 'completed') statusCounts.completed++;
-    });
-
+    const countOf = (...statuses: string[]) => flightRequests.filter((f) => statuses.includes(f.status_sales)).length;
     return [
-      { name: 'Draft/New', value: statusCounts.draft, color: 'hsl(var(--muted-foreground))' },
-      { name: 'In Progress', value: statusCounts.in_progress, color: 'hsl(var(--warning))' },
-      { name: 'Confirmed', value: statusCounts.confirmed, color: 'hsl(var(--success))' },
-      { name: 'Completed', value: statusCounts.completed, color: 'hsl(var(--accent))' },
+      { name: 'New', value: countOf('draft', 'posted'), color: 'hsl(var(--muted-foreground))' },
+      { name: 'In Progress', value: countOf('in_progress'), color: 'hsl(var(--warning))' },
+      { name: 'Confirmed', value: countOf('confirmed'), color: 'hsl(var(--success))' },
+      { name: 'Completed', value: countOf('completed'), color: 'hsl(var(--accent))' },
+      { name: 'Lost or Cancelled', value: countOf('lost', 'cancelled'), color: 'hsl(var(--destructive))' },
     ].filter(item => item.value > 0);
   }, [flightRequests]);
 
@@ -164,7 +93,7 @@ export function DashboardCharts({ variant = 'sales' }: DashboardChartsProps) {
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-base font-semibold">
             <TrendingUp className="h-4 w-4 text-primary" />
-            {variant === 'ops' ? 'Your Active Flights' : 'Flight Activity'}
+            Flights by Departure Month
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -208,13 +137,13 @@ export function DashboardCharts({ variant = 'sales' }: DashboardChartsProps) {
         </CardContent>
       </Card>
 
-      {/* Revenue Chart (Admin/Sales only) */}
-      {(variant === 'admin' || variant === 'sales') && (
+      {/* Revenue Chart (Sales only) */}
+      {variant === 'sales' && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-base font-semibold">
               <BarChart3 className="h-4 w-4 text-accent" />
-              Monthly Revenue
+              Monthly Revenue ($K)
             </CardTitle>
           </CardHeader>
           <CardContent>

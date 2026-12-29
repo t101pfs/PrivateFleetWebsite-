@@ -44,8 +44,9 @@ export function useDashboardFlights() {
         .from('flight_requests')
         .select('*')
         .not('status_sales', 'in', '(completed,cancelled,lost)')
-        .order('departure_date', { ascending: true })
-        .limit(10);
+        // No limit: the page counts these and filters them down to "mine", so
+        // cutting the list short here would hide flights and understate totals.
+        .order('departure_date', { ascending: true });
 
       // Sales: no client-side filter needed — RLS already scopes this to
       // flights the user created, owns as lead assignee, or shares as a

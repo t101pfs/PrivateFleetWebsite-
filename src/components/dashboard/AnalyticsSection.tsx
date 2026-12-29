@@ -15,21 +15,59 @@ import {
   Line,
 } from 'recharts';
 import { BarChart3 } from 'lucide-react';
+import { fetchExchangeRates, useClosedFlights } from '@/hooks/useClosedFlights';
+import { monthlyRevenue, quoteOutcome, toUsd, type QuoteOutcome } from '@/lib/dashboardMetrics';
+import { AVAILABILITY_META, AVAILABILITY_STATUSES, normalizeAvailability, type AvailabilityStatus } from '@/lib/aircraftAvailability';
+import { resolveListStage, type LeadRow, type ListStage } from '@/components/leads/leadPipeline';
 
-const COLORS = ['hsl(217, 91%, 53%)', 'hsl(211, 95%, 65%)', 'hsl(142, 76%, 36%)', 'hsl(0, 84%, 60%)', 'hsl(222, 70%, 14%)'];
+const AIRCRAFT_COLORS: Record<AvailabilityStatus, string> = {
+  available: 'hsl(142, 76%, 36%)',
+  in_maintenance: 'hsl(38, 92%, 50%)',
+  on_flight: 'hsl(217, 91%, 53%)',
+  tentative: 'hsl(199, 89%, 60%)',
+  unavailable: 'hsl(0, 84%, 60%)',
+  unknown: 'hsl(215, 16%, 60%)',
+};
 
 /** Deeper business reporting (revenue, quotes, leads, fleet) — folded into
  * the Admin Dashboard rather than living on its own /analytics page. */
 export function AnalyticsSection() {
+  const { data: closedFlights = [] } = useClosedFlights();
+
+  // One quote per flight: the one it currently points to. Re-quoting leaves
+  // the old ones behind as "sent", and counting those too would inflate the
+  // total and drag the conversion rate down.
   const { data: quotes = [] } = useQuery({
-    queryKey: ['quotes-analytics'],
+    queryKey: ['dashboard-current-quotes'],
+    queryFn: async () => {
+      const [flights, allQuotes, rates] = await Promise.all([
+        supabase.from('flight_requests').select('quotation_id, status_sales').not('quotation_id', 'is', null),
+        supabase.from('quotes').select('id, status, total_price, currency').order('created_at', { ascending: false }),
+        fetchExchangeRates(),
+      ]);
+      if (flights.error) throw flights.error;
+      if (allQuotes.error) throw allQuotes.error;
+      const flightStatus = new Map(flights.data.map((f) => [f.quotation_id, f.status_sales]));
+      return allQuotes.data
+        .filter((q) => flightStatus.has(q.id))
+        .map((q) => ({
+          outcome: quoteOutcome(q.status, flightStatus.get(q.id)!),
+          amountUsd: toUsd(Number(q.total_price) || 0, q.currency, rates),
+        }));
+    },
+  });
+
+  // Completed is recorded on the flight, not the lead (see resolveListStage).
+  const { data: completedLeadIds = new Set<string>() } = useQuery({
+    queryKey: ['dashboard-completed-leads'],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from('quotes')
-        .select('*')
-        .order('created_at', { ascending: false });
+        .from('flight_requests')
+        .select('lead_id')
+        .eq('status_sales', 'completed')
+        .not('lead_id', 'is', null);
       if (error) throw error;
-      return data;
+      return new Set(data.map((f) => f.lead_id as string));
     },
   });
 
@@ -57,63 +95,41 @@ export function AnalyticsSection() {
   });
 
   const totalQuotes = quotes.length;
-  const acceptedQuotes = quotes.filter((q) => q.status === 'accepted' || q.status === 'converted').length;
-  const winRate = totalQuotes > 0 ? Math.round((acceptedQuotes / totalQuotes) * 100) : 0;
+  const quotesWith = (outcome: QuoteOutcome) => quotes.filter((q) => q.outcome === outcome).length;
+  const acceptedQuotes = quotesWith('Accepted');
+  const issuedQuotes = totalQuotes - quotesWith('Draft');
+  const winRate = issuedQuotes > 0 ? Math.round((acceptedQuotes / issuedQuotes) * 100) : 0;
+  const pricedQuotes = quotes.flatMap((q) => (q.amountUsd ? [q.amountUsd] : []));
+  const avgQuote = pricedQuotes.length > 0 ? pricedQuotes.reduce((a, b) => a + b, 0) / pricedQuotes.length : 0;
 
-  const activeAircraft = aircraft.filter((a) => a.status === 'available').length;
-
-  const newLeads = leads.filter((l) => l.status === 'new').length;
-  const qualifiedLeads = leads.filter((l) => l.status === 'qualified').length;
-  // Conversion is tracked via converted_to_client_id, not a 'converted' status
-  // value — no code path ever sets leads.status to 'converted', so filtering
-  // on it here always returned 0 regardless of how many leads actually converted.
-  const convertedLeads = leads.filter((l) => !!l.converted_to_client_id).length;
-  const lostLeads = leads.filter((l) => l.status === 'lost').length;
-
+  // Colors belong to the status, so they don't shift when another one is empty.
   const quoteStatusData = [
-    { name: 'Draft', value: quotes.filter((q) => q.status === 'draft').length },
-    { name: 'Sent', value: quotes.filter((q) => q.status === 'sent').length },
-    { name: 'Accepted', value: quotes.filter((q) => q.status === 'accepted').length },
-    { name: 'Rejected', value: quotes.filter((q) => q.status === 'rejected').length },
-    { name: 'Expired', value: quotes.filter((q) => q.status === 'expired').length },
+    { name: 'Draft', value: quotesWith('Draft'), color: 'hsl(222, 70%, 14%)' },
+    { name: 'Sent', value: quotesWith('Sent'), color: 'hsl(217, 91%, 53%)' },
+    { name: 'Accepted', value: acceptedQuotes, color: 'hsl(142, 76%, 36%)' },
+    { name: 'Lost', value: quotesWith('Lost'), color: 'hsl(0, 84%, 60%)' },
+    { name: 'Expired', value: quotesWith('Expired'), color: 'hsl(38, 92%, 50%)' },
   ].filter((d) => d.value > 0);
 
+  // Same stages as the Flights page, so every flight lands in exactly one.
+  const stages = leads.map((l) => resolveListStage(l as LeadRow, completedLeadIds.has(l.id)));
+  const inStage = (stage: ListStage) => stages.filter((s) => s === stage).length;
+  const wonFlights = inStage('won') + inStage('completed');
+  const decidedFlights = wonFlights + inStage('lost');
   const leadStatusData = [
-    { name: 'New', value: newLeads },
-    { name: 'Qualified', value: qualifiedLeads },
-    { name: 'Converted', value: convertedLeads },
-    { name: 'Lost', value: lostLeads },
+    { name: 'Open', value: inStage('open'), color: 'hsl(217, 91%, 60%)' },
+    { name: 'Won', value: inStage('won'), color: 'hsl(142, 76%, 36%)' },
+    { name: 'Completed', value: inStage('completed'), color: 'hsl(215, 16%, 47%)' },
+    { name: 'Lost', value: inStage('lost'), color: 'hsl(0, 84%, 60%)' },
   ].filter((d) => d.value > 0);
 
-  const monthlyRevenueData = Array.from({ length: 6 }, (_, i) => {
-    const date = new Date();
-    date.setMonth(date.getMonth() - (5 - i));
-    const monthStart = new Date(date.getFullYear(), date.getMonth(), 1);
-    const monthEnd = new Date(date.getFullYear(), date.getMonth() + 1, 0);
+  const monthlyRevenueData = monthlyRevenue(closedFlights);
 
-    const monthQuotes = quotes.filter((q) => {
-      const qDate = new Date(q.created_at || '');
-      return qDate >= monthStart && qDate <= monthEnd &&
-        (q.status === 'accepted' || q.status === 'converted');
-    });
-
-    return {
-      month: date.toLocaleString('default', { month: 'short' }),
-      revenue: monthQuotes.reduce((sum, q) => sum + (Number(q.total_price) || 0), 0),
-      quotes: monthQuotes.length,
-    };
-  });
-
-  const aircraftStatusData = [
-    { name: 'Available', value: aircraft.filter((a) => a.status === 'available').length },
-    { name: 'In Flight', value: aircraft.filter((a) => a.status === 'in_flight').length },
-    { name: 'Maintenance', value: aircraft.filter((a) => a.status === 'maintenance').length },
-    { name: 'Reserved', value: aircraft.filter((a) => a.status === 'reserved').length },
-  ].filter((d) => d.value > 0);
-
-  const activeLeadsCount = leads.filter(
-    (l) => l.status !== 'won' && l.status !== 'lost' && !l.converted_to_client_id
-  ).length;
+  const aircraftWith = (status: AvailabilityStatus) =>
+    aircraft.filter((a) => normalizeAvailability(a.availability_status) === status).length;
+  const aircraftStatusData = AVAILABILITY_STATUSES
+    .map((status) => ({ name: AVAILABILITY_META[status].label, value: aircraftWith(status), color: AIRCRAFT_COLORS[status] }))
+    .filter((d) => d.value > 0);
 
   return (
     <div className="space-y-4">
@@ -122,17 +138,11 @@ export function AnalyticsSection() {
         Business Analytics
       </h2>
 
-      {/* The 5 KPI/stat cards that used to sit here (Win Rate, Active
-          Flights, Total Clients, New & Qualified, Converted Flights) were
-          removed - Active Flights and Converted Flights are already
-          restated in the Flights tab's own summary panel below, and the
-          rest were adding noise without adding information worth a whole
-          extra row of cards. This section reads from the leads table (a
-          flight can exist as a lead before it's ever formally a
-          flight_request) but is labeled "Flights" throughout to match how
-          the team actually refers to these - numbers here can legitimately
-          differ from the Dashboard's own flight_requests-based stat cards
-          above, different source, same name by design. */}
+      {/* The Flights tab reads from the leads table (a flight can exist as a
+          lead before it's ever a flight_request) and uses the Flights page's
+          own stages, so it says "Open" like that page does. The Active
+          Flights card above counts flight_requests instead, confirmed ones
+          included, so the two can differ. */}
 
       {/* Charts */}
       <Tabs defaultValue="revenue" className="space-y-4">
@@ -202,9 +212,7 @@ export function AnalyticsSection() {
                           dataKey="value"
                           label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
                         >
-                          {quoteStatusData.map((_, index) => (
-                            <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                          ))}
+                          {quoteStatusData.map((d) => <Cell key={d.name} fill={d.color} />)}
                         </Pie>
                         <Tooltip />
                       </PieChart>
@@ -224,7 +232,7 @@ export function AnalyticsSection() {
               <CardContent>
                 <div className="space-y-4">
                   <div className="flex items-center justify-between p-4 rounded-lg bg-muted/50">
-                    <span className="text-sm font-medium">Total Quotes</span>
+                    <span className="text-sm font-medium">Flights Quoted</span>
                     <span className="text-2xl font-bold">{totalQuotes}</span>
                   </div>
                   <div className="flex items-center justify-between p-4 rounded-lg bg-success/10">
@@ -238,9 +246,7 @@ export function AnalyticsSection() {
                   <div className="flex items-center justify-between p-4 rounded-lg bg-accent/10">
                     <span className="text-sm font-medium">Avg Quote Value</span>
                     <span className="text-2xl font-bold text-accent">
-                      ${totalQuotes > 0
-                        ? Math.round(quotes.reduce((sum, q) => sum + (Number(q.total_price) || 0), 0) / totalQuotes).toLocaleString()
-                        : 0}
+                      ${Math.round(avgQuote).toLocaleString()}
                     </span>
                   </div>
                 </div>
@@ -270,10 +276,7 @@ export function AnalyticsSection() {
                           dataKey="value"
                           label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
                         >
-                          <Cell fill="hsl(217, 91%, 60%)" />
-                          <Cell fill="hsl(211, 95%, 65%)" />
-                          <Cell fill="hsl(142, 76%, 36%)" />
-                          <Cell fill="hsl(0, 84%, 60%)" />
+                          {leadStatusData.map((d) => <Cell key={d.name} fill={d.color} />)}
                         </Pie>
                         <Tooltip />
                       </PieChart>
@@ -297,21 +300,19 @@ export function AnalyticsSection() {
                     <span className="text-2xl font-bold">{leads.length}</span>
                   </div>
                   <div className="flex items-center justify-between p-4 rounded-lg bg-accent/10">
-                    <span className="text-sm font-medium">Active Flights</span>
-                    <span className="text-2xl font-bold text-accent">{activeLeadsCount}</span>
+                    <span className="text-sm font-medium">Open Flights</span>
+                    <span className="text-2xl font-bold text-accent">{inStage('open')}</span>
                   </div>
                   <div className="flex items-center justify-between p-4 rounded-lg bg-success/10">
-                    <span className="text-sm font-medium">Converted Flights</span>
+                    <span className="text-sm font-medium">Won Flights</span>
                     <span className="text-2xl font-bold text-success">
-                      {convertedLeads}
+                      {wonFlights}
                     </span>
                   </div>
                   <div className="flex items-center justify-between p-4 rounded-lg bg-primary/10">
                     <span className="text-sm font-medium">Conversion Rate</span>
                     <span className="text-2xl font-bold text-primary">
-                      {leads.filter((l) => ['converted', 'lost'].includes(l.status || '')).length > 0
-                        ? Math.round((convertedLeads / leads.filter((l) => ['converted', 'lost'].includes(l.status || '')).length) * 100)
-                        : 0}%
+                      {decidedFlights > 0 ? Math.round((wonFlights / decidedFlights) * 100) : 0}%
                     </span>
                   </div>
                 </div>
@@ -341,9 +342,7 @@ export function AnalyticsSection() {
                           dataKey="value"
                           label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
                         >
-                          {aircraftStatusData.map((_, index) => (
-                            <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                          ))}
+                          {aircraftStatusData.map((d) => <Cell key={d.name} fill={d.color} />)}
                         </Pie>
                         <Tooltip />
                       </PieChart>
@@ -364,18 +363,18 @@ export function AnalyticsSection() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between p-4 rounded-lg bg-success/10">
                     <span className="text-sm font-medium">Available</span>
-                    <span className="text-2xl font-bold text-success">{activeAircraft}</span>
+                    <span className="text-2xl font-bold text-success">{aircraftWith('available')}</span>
                   </div>
                   <div className="flex items-center justify-between p-4 rounded-lg bg-accent/10">
                     <span className="text-sm font-medium">In Flight</span>
                     <span className="text-2xl font-bold text-accent">
-                      {aircraft.filter((a) => a.status === 'in_flight').length}
+                      {aircraftWith('on_flight')}
                     </span>
                   </div>
                   <div className="flex items-center justify-between p-4 rounded-lg bg-warning/10">
                     <span className="text-sm font-medium">In Maintenance</span>
                     <span className="text-2xl font-bold text-warning">
-                      {aircraft.filter((a) => a.status === 'maintenance').length}
+                      {aircraftWith('in_maintenance')}
                     </span>
                   </div>
                 </div>

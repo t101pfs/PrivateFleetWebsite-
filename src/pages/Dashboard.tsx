@@ -38,7 +38,7 @@ export default function Dashboard() {
   const isAdmin = effectiveRole === 'admin' || effectiveRole === 'super_admin';
   const [dateRange, setDateRange] = useState<DateRangeOption>('month');
 
-  const { data: stats, isLoading: statsLoading } = useDashboardStats(dateRange);
+  const { data: stats, isLoading: statsLoading, isError: statsFailed } = useDashboardStats(dateRange);
   const { data: flightData, isLoading: flightsLoading } = useDashboardFlights();
 
   // What this person should do right now, not just a generic greeting -
@@ -158,8 +158,12 @@ export default function Dashboard() {
     if (value >= 1000) {
       return `$${(value / 1000).toFixed(0)}K`;
     }
-    return `$${value}`;
+    return `$${Math.round(value)}`;
   };
+
+  // A failed load must not look like a real zero.
+  const count = (value: number | undefined) => (statsFailed && !stats ? '—' : value ?? 0);
+  const money = (value: number | undefined) => (statsFailed && !stats ? '—' : formatCurrency(value ?? 0));
 
   return (
     <DashboardLayout>
@@ -195,7 +199,7 @@ export default function Dashboard() {
             <>
               <StatsCard
                 title="Active Requests"
-                value={stats?.activeRequests || 0}
+                value={count(stats?.activeRequests)}
                 subtitle="Currently in progress"
                 icon={Plane}
                 variant="accent"
@@ -203,17 +207,17 @@ export default function Dashboard() {
               />
               <StatsCard
                 title="Total Clients"
-                value={stats?.totalClients || 0}
+                value={count(stats?.totalClients)}
                 icon={Users}
                 isLoading={statsLoading}
               />
               <StatsCard
                 title={dateRangeLabels[dateRange]}
-                value={formatCurrency(stats?.monthRevenue || 0)}
+                value={money(stats?.revenue)}
                 subtitle="Revenue generated"
                 icon={TrendingUp}
                 variant="accent"
-                trend={stats?.monthRevenueTrend}
+                trend={stats?.revenueTrend}
                 isLoading={statsLoading}
               />
               <StatsCard
@@ -229,15 +233,15 @@ export default function Dashboard() {
             <>
               <StatsCard
                 title="Pending Requests"
-                value={stats?.pendingRequests || 0}
-                subtitle="Awaiting assignment"
+                value={count(stats?.pendingRequests)}
+                subtitle="Awaiting acceptance"
                 icon={Plane}
                 variant="accent"
                 isLoading={statsLoading}
               />
               <StatsCard
                 title="In Sourcing"
-                value={stats?.inSourcing || 0}
+                value={count(stats?.inSourcing)}
                 subtitle="Aircraft being sourced"
                 icon={Clock}
                 variant="accent"
@@ -245,14 +249,15 @@ export default function Dashboard() {
               />
               <StatsCard
                 title="Confirmed Today"
-                value={stats?.confirmedToday || 0}
+                value={count(stats?.confirmedToday)}
+                subtitle="Confirmed and departing today"
                 icon={TrendingUp}
                 isLoading={statsLoading}
               />
               <StatsCard
                 title="Your Flights"
-                value={stats?.assignedFlights || 0}
-                subtitle={dateRangeLabels[dateRange]}
+                value={count(stats?.assignedFlights)}
+                subtitle={`Departing ${dateRangeLabels[dateRange].toLowerCase()}`}
                 icon={Users}
                 trend={stats?.assignedFlightsTrend}
                 isLoading={statsLoading}
@@ -263,7 +268,8 @@ export default function Dashboard() {
             <>
               <StatsCard
                 title="Active Flights"
-                value={stats?.activeRequests || 0}
+                value={count(stats?.activeRequests)}
+                subtitle="Right now, any date"
                 icon={Plane}
                 variant="accent"
                 isLoading={statsLoading}
@@ -271,26 +277,26 @@ export default function Dashboard() {
               />
               <StatsCard
                 title="Revenue"
-                value={formatCurrency(stats?.revenueMTD || 0)}
+                value={money(stats?.revenue)}
                 subtitle={dateRangeLabels[dateRange]}
                 icon={TrendingUp}
                 variant="accent"
-                trend={stats?.revenueMTDTrend}
+                trend={stats?.revenueTrend}
                 isLoading={statsLoading}
                 onClick={() => navigate('/leads')}
               />
               <StatsCard
                 title="Confirmed Flights"
-                value={stats?.confirmedFlightsCount || 0}
-                subtitle={`${formatCurrency(stats?.confirmedFlightsAmount || 0)} in value`}
+                value={count(stats?.confirmedFlightsCount)}
+                subtitle={`${dateRangeLabels[dateRange]} · ${money(stats?.confirmedFlightsAmount)} in value`}
                 icon={CheckCircle2}
                 isLoading={statsLoading}
                 onClick={() => navigate('/leads')}
               />
               <StatsCard
                 title="Lost Flights"
-                value={stats?.lostFlightsCount || 0}
-                subtitle={`${formatCurrency(stats?.lostFlightsAmount || 0)} in quoted value`}
+                value={count(stats?.lostFlightsCount)}
+                subtitle={`${dateRangeLabels[dateRange]} · ${money(stats?.lostFlightsAmount)} quoted`}
                 icon={XCircle}
                 isLoading={statsLoading}
                 onClick={() => navigate('/leads')}
@@ -298,6 +304,13 @@ export default function Dashboard() {
             </>
           )}
         </div>
+
+        {!!stats?.unconvertedCount && (
+          <p className="text-sm text-warning">
+            {stats.unconvertedCount} flight{stats.unconvertedCount === 1 ? ' is' : 's are'} missing from these amounts: no
+            exchange rate for {stats.unconvertedCount === 1 ? 'its' : 'their'} currency. Add it in Settings → Annual Target.
+          </p>
+        )}
 
         {/* My Flights - moved up here so it's visible as soon as the
             dashboard opens, instead of below the charts and departures. */}
