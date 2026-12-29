@@ -165,12 +165,6 @@ export default function Dashboard() {
   const count = (value: number | undefined) => (statsFailed && !stats ? '—' : value ?? 0);
   const money = (value: number | undefined) => (statsFailed && !stats ? '—' : formatCurrency(value ?? 0));
 
-  // Confirmed flights are already won, so they aren't "open" - but they still
-  // need work, so they're mentioned instead of silently left out.
-  const openFlightsNote = stats?.awaitingCompletion
-    ? `+ ${stats.awaitingCompletion} confirmed, not completed`
-    : 'Not yet won or lost';
-
   return (
     <DashboardLayout>
       <div className="space-y-4 md:space-y-6">
@@ -204,9 +198,9 @@ export default function Dashboard() {
           {isSales && (
             <>
               <StatsCard
-                title="Open Flights"
-                value={count(stats?.openFlights)}
-                subtitle={openFlightsNote}
+                title="Active Requests"
+                value={count(stats?.activeRequests)}
+                subtitle="Currently in progress"
                 icon={Plane}
                 variant="accent"
                 isLoading={statsLoading}
@@ -273,9 +267,9 @@ export default function Dashboard() {
           {isAdmin && (
             <>
               <StatsCard
-                title="Open Flights"
-                value={count(stats?.openFlights)}
-                subtitle={openFlightsNote}
+                title="Active Flights"
+                value={count(stats?.activeRequests)}
+                subtitle="Right now, any date"
                 icon={Plane}
                 variant="accent"
                 isLoading={statsLoading}

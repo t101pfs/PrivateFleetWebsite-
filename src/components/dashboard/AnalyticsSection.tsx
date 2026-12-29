@@ -140,7 +140,9 @@ export function AnalyticsSection() {
 
       {/* The Flights tab reads from the leads table (a flight can exist as a
           lead before it's ever a flight_request) and uses the Flights page's
-          own stages, so its Open count matches that page and the card above. */}
+          own stages, so it says "Open" like that page does. The Active
+          Flights card above counts flight_requests instead, confirmed ones
+          included, so the two can differ. */}
 
       {/* Charts */}
       <Tabs defaultValue="revenue" className="space-y-4">
