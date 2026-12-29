@@ -1926,6 +1926,42 @@ export type Database = {
         }
         Relationships: []
       }
+      sales_targets: {
+        Row: {
+          annual_target: number
+          exchange_rates: Json
+          id: string
+          members: Json
+          quarter_notes: string[]
+          quarter_weights: number[]
+          updated_at: string
+          updated_by: string | null
+          year: number
+        }
+        Insert: {
+          annual_target: number
+          exchange_rates?: Json
+          id?: string
+          members?: Json
+          quarter_notes?: string[]
+          quarter_weights?: number[]
+          updated_at?: string
+          updated_by?: string | null
+          year: number
+        }
+        Update: {
+          annual_target?: number
+          exchange_rates?: Json
+          id?: string
+          members?: Json
+          quarter_notes?: string[]
+          quarter_weights?: number[]
+          updated_at?: string
+          updated_by?: string | null
+          year?: number
+        }
+        Relationships: []
+      }
       sla_settings: {
         Row: {
           id: string
@@ -2592,6 +2628,16 @@ export type Database = {
         Args: never
         Returns: {
           user_id: string
+        }[]
+      }
+      get_sales_by_owner: {
+        Args: { p_year: number }
+        Returns: {
+          owner_id: string | null
+          month: number
+          currency: string
+          amount: number
+          deals: number
         }[]
       }
       find_matching_client: {

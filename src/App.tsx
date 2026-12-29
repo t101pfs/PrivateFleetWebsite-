@@ -26,6 +26,7 @@ import FlightSourcing from "./pages/FlightSourcing";
 import Quotations from "./pages/Quotations";
 import Approvals from "./pages/Approvals";
 import TeamPerformance from "./pages/TeamPerformance";
+import SalesTarget from "./pages/SalesTarget";
 import OpsFlights from "./pages/OpsFlights";
 import ShiftSchedule from "./pages/ShiftSchedule";
 
@@ -73,6 +74,7 @@ const App = () => (
             <Route path="/kpis" element={<PageAccessGate pageKey="kpis"><KPIs /></PageAccessGate>} />
             <Route path="/crm" element={<PageAccessGate pageKey="clients"><CRM /></PageAccessGate>} />
             <Route path="/leads" element={<PageAccessGate pageKey="flights"><Leads /></PageAccessGate>} />
+            <Route path="/sales-target" element={<PageAccessGate pageKey="sales_target"><SalesTarget /></PageAccessGate>} />
             <Route path="/leads/new" element={<LeadForm />} />
             <Route path="/leads/:id" element={<LeadDetail />} />
             <Route path="/leads/:id/edit" element={<LeadForm />} />

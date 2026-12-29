@@ -7,7 +7,7 @@ const FLIGHT_SCREENS = [
   'flight_requests', 'flight-requests', 'flight-sourcing', 'flight-status', 'flight-history', 'flight-quote',
   'flights', 'ops-', 'approval', 'dashboard', 'lead-flight', 'todays-departures', 'client-flights',
   'message-lead-flights', 'floating-chat-flight-lead', 'leads-for-flight', 'flight-briefing-flight',
-  'flight-feedback-flight', 'post-confirm', 'my-accessible', 'deadline-extensions',
+  'flight-feedback-flight', 'post-confirm', 'my-accessible', 'deadline-extensions', 'sales-by-owner',
 ];
 
 export const REALTIME_TABLE_KEYS: Record<string, RegExp> = {
@@ -23,7 +23,7 @@ export const REALTIME_TABLE_KEYS: Record<string, RegExp> = {
   catering_requests: keys('catering-requests', 'post-confirm', 'flight-passengers'),
   leads: keys(
     'leads', 'lead', 'potential-clients', 'eligible-lead-owners', 'client-lead-origin', 'message-lead',
-    'my-accessible', 'dashboard', 'ops-', 'approval', 'flight-sourcing'
+    'my-accessible', 'dashboard', 'ops-', 'approval', 'flight-sourcing', 'sales-by-owner'
   ),
   lead_team_members: keys('lead-team-members', 'my-lead-chat-ids', 'message-lead', 'lead-team-chat-unread', 'my-accessible'),
   lead_activities: keys('lead-activities', 'flight-sourcing-activities'),

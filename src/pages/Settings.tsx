@@ -8,7 +8,8 @@ import { KPIManagement } from '@/components/settings/KPIManagement';
 import { PageAccessSettings } from '@/components/settings/PageAccessSettings';
 import { WorkflowTimersCard } from '@/components/settings/WorkflowTimersCard';
 import { QuotationLayoutSettings } from '@/components/settings/QuotationLayoutSettings';
-import { Settings as SettingsIcon, FileText, Target, Lock, FileSignature } from 'lucide-react';
+import { AnnualTargetSettings } from '@/components/settings/AnnualTargetSettings';
+import { Settings as SettingsIcon, FileText, Target, Lock, FileSignature, Goal } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 
 export default function Settings() {
@@ -78,6 +79,13 @@ export default function Settings() {
                   <span className="sm:hidden">Quotation</span>
                 </TabsTrigger>
               )}
+              {isAdminOrSuper && (
+                <TabsTrigger value="annual-target" className="flex items-center gap-2">
+                  <Goal className="h-4 w-4" />
+                  <span className="hidden sm:inline">Annual Target</span>
+                  <span className="sm:hidden">Target</span>
+                </TabsTrigger>
+              )}
             </TabsList>
           </div>
 
@@ -103,6 +111,12 @@ export default function Settings() {
           {isAdminOrSuper && (
             <TabsContent value="quotation-layout" className="mt-6">
               <QuotationLayoutSettings />
+            </TabsContent>
+          )}
+
+          {isAdminOrSuper && (
+            <TabsContent value="annual-target" className="mt-6">
+              <AnnualTargetSettings />
             </TabsContent>
           )}
         </Tabs>

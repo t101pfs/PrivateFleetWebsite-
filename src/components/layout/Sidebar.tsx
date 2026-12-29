@@ -26,6 +26,7 @@ import {
   ClipboardCheck,
   CalendarClock,
   Gauge,
+  Goal,
 } from 'lucide-react';
 import pfMarkWhite from '@/assets/pf-mark-sand.png';
 import pfLogoWhite from '@/assets/pf-logo-sand.png';
@@ -34,6 +35,7 @@ import { EditNameDialog } from '@/components/layout/EditNameDialog';
 const salesNavItems = [
   { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard' },
   { icon: TrendingUp, label: 'Flights', path: '/leads' },
+  { icon: Goal, label: 'Sales Target', path: '/sales-target' },
   { icon: Users, label: 'Accounts', path: '/crm' },
   { icon: Target, label: 'My KPIs', path: '/kpis' },
   { icon: MessageSquare, label: 'Messages', path: '/messages' },
@@ -63,6 +65,7 @@ const adminNavItems = [
   { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard' },
   { icon: UserCog, label: 'Users', path: '/users' },
   { icon: TrendingUp, label: 'Flights', path: '/leads' },
+  { icon: Goal, label: 'Sales Target', path: '/sales-target' },
   { icon: Users, label: 'Accounts', path: '/crm' },
   { icon: ListChecks, label: 'Request Queue', path: '/request-queue' },
   { icon: FileText, label: 'Quotations', path: '/quotations' },
